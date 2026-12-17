@@ -14,7 +14,8 @@ const CLI = {
 // 手動加入、還沒用過 CLI 的專案，sessions 是空的，lastCli 是 null
 // mode：compact 精簡畫面、search 因打字而展開、full 完整清單
 // renaming：正在改名的專案 id
-const S = { projects: null, failedClis: [], q: '', sel: 'hero', mode: 'compact', renaming: null, showHidden: false, settings: null, isRecording: false };
+// filter：只看用過這個 CLI 的專案，null 表示全部
+const S = { projects: null, failedClis: [], q: '', filter: null, sel: 'hero', mode: 'compact', renaming: null, showHidden: false, settings: null, isRecording: false };
 const all = () => S.projects ?? [];
 const find = id => id === 'hero' ? heroProject() : all().find(p => p.id === id);
 
@@ -65,9 +66,15 @@ function matches(p) {
   return S.q.toLowerCase().split(/\s+/).every(w => hay.includes(w));
 }
 // 最後用過、而且真的能接續的專案
+const hasCli = (p, k) => !k || p.sessions.some(s => s.cli === k);
+// 篩選時，清單上的專案當作只用過那個 CLI：標題、時間與「接續」都是它的。這是唯讀的複本，要改資料請用 find
+const inList = p => S.filter ? { ...p, cli: S.filter, lastCli: S.filter, sessions: p.sessions.filter(s => s.cli === S.filter) } : p;
+const findShown = id => { const p = find(id); return p && id !== 'hero' ? inList(p) : p; };
 const heroProject = () => all().find(p => !p.isHidden && !p.isMissing && hasSession(p));
 function groups() {
-  const hit = all().filter(matches), shown = hit.filter(p => !p.isHidden);
+  const hit = all().filter(p => matches(p) && hasCli(p, S.filter)).map(inList);
+  if (S.filter) hit.sort((a, b) => new Date(activeTime(b)) - new Date(activeTime(a)));      // C# 排的是所有 CLI 的最後使用時間
+  const shown = hit.filter(p => !p.isHidden);
   return { pinned: shown.filter(p => p.isPinned), recent: shown.filter(p => !p.isPinned), hidden: hit.filter(p => p.isHidden) };
 }
 // 目前畫面上可以選的項目：「接續上次」在搜尋畫面不會出現，其他專案在精簡畫面不會出現
@@ -164,7 +171,7 @@ function rowHtml(p) {
   }
   acts += b('more', 'icon more', I.dots, `title="更多" aria-label="${esc(label(p))} 的更多動作" aria-haspopup="menu"`);
   return `<div class="row ${sel ? 'sel' : ''} ${p.isMissing ? 'gone' : ''}" role="row" id="row-${p.id}" data-row="${p.id}" aria-selected="${sel}">
-    <div class="c-cli" role="gridcell">${cliTab(p, p.id, tab, p.isMissing ? 'span' : 'button')}</div>
+    <div class="c-cli" role="gridcell">${cliTab(p, p.id, tab, p.isMissing || S.filter ? 'span' : 'button')}</div>
     <div class="c-id" role="gridcell">${name}<div class="sub">${pathHtml(p.path)}</div></div>
     <div class="c-sess" role="gridcell">${title}<div class="sub" title="${fullTime(activeTime(p))}">${sub}</div></div>
     <div class="c-act" role="gridcell">${acts}</div></div>`;
@@ -175,6 +182,15 @@ const hiddenRowHtml = p => `<div class="row hidden-row ${p.isMissing ? 'gone' : 
     <div class="c-id" role="gridcell"><div class="name" title="${esc(label(p))}"><b>${esc(label(p))}</b></div><div class="sub">${pathHtml(p.path)}</div></div>
     <div class="c-sess" role="gridcell">${p.isMissing ? MISSING : !hasSession(p) ? NO_SESSION : `<div class="title">${esc(p.sessions[0].title || '無標題')}</div>`}<div class="sub" title="${fullTime(activeTime(p))}">${activeText(p)}</div></div>
     <div class="c-act" role="gridcell"><button class="btn outline" data-act="unhide" data-id="${p.id}" data-k="${p.id}:unhide" aria-label="取消隱藏 ${esc(label(p))}">取消隱藏</button></div></div>`;
+
+// 數字是目前搜尋結果裡各有幾個，不含隱藏的
+function renderFilters() {
+  const el = $('#filters'), shown = all().filter(p => !p.isHidden && matches(p));
+  el.hidden = S.mode === 'compact' || !all().length;
+  el.innerHTML = [null, ...Object.keys(CLI)].map(k =>
+    `<button class="cli cli-${k ?? 'all'}" data-act="filter" data-id="${k ?? ''}" data-k="filter:${k ?? ''}" aria-pressed="${S.filter === k}">${k ? CLI[k].name : '全部'}<span class="count">${shown.filter(p => hasCli(p, k)).length}</span></button>`).join('')
+    + (S.q ? '' : '<div class="keys" aria-hidden="true"><span><kbd>←</kbd><kbd>→</kbd>切換</span></div>');      // 有打字時左右鍵是移動游標
+}
 
 function renderList() {
   // 改名途中不重畫清單，否則輸入框會被換掉，正在打的字與輸入法組字都會不見；結束改名時會再畫一次
@@ -190,11 +206,13 @@ function renderList() {
       <button class="btn solid" data-act="add" data-k="add-first">加入資料夾</button></div>`;
   } else {
     const g = groups(), none = !g.pinned.length && !g.recent.length;
+    const cliName = S.filter && CLI[S.filter].name, showAll = S.filter && all().some(p => !p.isHidden && matches(p)) ? '<button class="btn outline" data-act="filter" data-id="">看全部 CLI</button>' : '';
     let h = '';
     if (g.pinned.length) h += '<h2>釘選</h2>' + g.pinned.map(rowHtml).join('');
     if (g.recent.length) h += '<h2>最近</h2>' + g.recent.map(rowHtml).join('');
     if (none) h += S.q
-      ? `<div class="blank"><strong>找不到符合「${esc(S.q)}」的專案</strong><p>名稱和路徑都比對過了，${g.hidden.length ? '只有已隱藏的專案符合，列在下面。' : '換個關鍵字試試。'}</p><button class="btn outline" data-act="clear">清除搜尋</button></div>`
+      ? `<div class="blank"><strong>找不到符合「${esc(S.q)}」的${S.filter ? ` ${cliName} ` : ''}專案</strong><p>名稱和路徑都比對過了，${g.hidden.length ? '只有已隱藏的專案符合，列在下面。' : '換個關鍵字試試。'}</p><button class="btn outline" data-act="clear">清除搜尋</button> ${showAll}</div>`
+      : S.filter ? `<div class="blank"><strong>清單上沒有用過 ${cliName} 的專案</strong><p>${g.hidden.length ? '用過的專案都已隱藏，可以從下面找回來。' : `用 ${cliName} 開過的專案會自動出現在這裡。`}</p>${showAll}</div>`
       : '<div class="blank"><strong>清單上沒有專案</strong><p>所有專案都已隱藏，可以從下面找回來。</p></div>';
     if (g.hidden.length) {
       const isForced = S.q && none;      // 只有隱藏的符合時直接列出來，不用再按一次
@@ -206,24 +224,25 @@ function renderList() {
   }
 }
 
-// 搜尋中 Enter 應該打開搜尋結果，不是「接續上次」；沒有結果時也不可以誤開
+// 搜尋或篩選中 Enter 應該打開清單裡的結果，不是「接續上次」；沒有結果時也不可以誤開
 function defaultSel() {
   const ord = order(), rows = ord.filter(id => id !== 'hero');
-  return (S.q ? rows.find(id => !find(id).isMissing) ?? rows[0] : ord[0]) ?? null;
+  return (S.q || S.filter ? rows.find(id => !find(id).isMissing) ?? rows[0] : ord[0]) ?? null;
 }
 
 function render({ scroll = false } = {}) {
+  if (S.mode === 'compact') S.filter = null;      // 縮回就回到全部，跟搜尋一樣
   const ord = order();
   if (!ord.includes(S.sel)) S.sel = defaultSel();
   const key = document.activeElement?.dataset?.k;
   document.body.dataset.mode = S.mode;
-  renderHero(); renderLast(); renderList();
+  renderHero(); renderLast(); renderFilters(); renderList();
   const isExpanded = S.mode !== 'compact', t = $('#toggle');
   t.innerHTML = (isExpanded ? '縮回' : '全部專案') + I.down;
   t.title = isExpanded ? '縮回精簡畫面（Esc）' : '展開全部專案（↓）';
   t.setAttribute('aria-expanded', isExpanded);
   $('#add').hidden = S.mode !== 'full' || !all().length;      // 沒有專案時，按鈕在清單中間
-  const hiddenCount = all().filter(p => p.isHidden).length;
+  const hiddenCount = groups().hidden.length;
   $('#jump').hidden = S.mode !== 'full' || !hiddenCount;
   $('#jump').innerHTML = `已隱藏 ${hiddenCount} 個<kbd>End</kbd>`;
   $('#hotkey').innerHTML = S.isRecording ? '請按新的快捷鍵…' : esc(S.settings?.hotkey?.name ?? '未設定');
@@ -278,7 +297,7 @@ function launch(p, action, cli = p.cli) {
   chrome.webview.postMessage({ type: 'launch', cli, action, path: p.path, sessionId: action === 'resume' ? session(p).id : null });
 }
 function primary(id) {
-  const p = find(id);
+  const p = findShown(id);
   if (!p) return;
   if (!p.isMissing && !canResume(p)) {
     if (S.mode === 'compact') return setMode('full');   // 精簡畫面放不下選單，展開後再選
@@ -290,7 +309,7 @@ const swatch = k => `<span class="swatch cli-${k}"></span>`;
 const trigger = (id, act) => document.querySelector(`[data-k="${id}:${act}"]`);
 
 function openNewMenu(id) {
-  const p = find(id);
+  const p = findShown(id);
   openMenu(trigger(id, 'new'), '用哪個 CLI 開新的 session', Object.keys(CLI).map(k => ({
     html: `${swatch(k)}${CLI[k].name}<span class="note code">${CLI[k].fresh}</span>`, run: () => launch(p, 'new', k),
   })), p.cli);
@@ -372,7 +391,7 @@ const actions = {
     settingsMsg('按下想用的按鍵或組合鍵。Esc 取消，Delete 停用。按了沒反應，表示已經被其他程式占用。');
   },
   resume: (p, id) => primary(id),
-  pick: p => launch(p, 'pick'),
+  pick: (p, id) => launch(findShown(id), 'pick'),
   open: p => chrome.webview.postMessage({ type: 'openFolder', path: p.path }),
   new: (p, id) => openNewMenu(id),
   cli: (p, id) => openMenu(trigger(id, 'cli'), '這個專案改用', Object.keys(CLI).map(k => ({
@@ -384,6 +403,7 @@ const actions = {
     { html: '更改顯示名稱', run: () => startRename(p) },
     { html: '隱藏', run: () => { setHidden(p, true); note(`已隱藏 ${label(p)}`, false, () => setHidden(p, false)); } },
   ]),
+  filter: (p, id) => { S.filter = id || null; S.sel = defaultSel(); render({ scroll: true }); $('#q').focus({ preventScroll: true }); },
   unhide: p => { setHidden(p, false); note(`${label(p)} 已回到清單`); },
   fold: () => { S.showHidden = !S.showHidden; render(); if (S.showHidden) $('.fold').scrollIntoView({ block: 'start' }); },
   // 專案很多時不用一路捲到底才找得到隱藏的
@@ -518,6 +538,10 @@ document.addEventListener('keydown', e => {
   } else if ((e.key === 'End' || e.key === 'Home') && S.mode === 'full' && !q.value) {     // 有打字時留給搜尋框移動游標
     e.preventDefault();
     if (e.key === 'End') actions.bottom(); else $('#list').scrollTop = 0;
+  } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && S.mode === 'full' && !q.value && all().length && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+    e.preventDefault();
+    const ks = [null, ...Object.keys(CLI)];
+    actions.filter(null, ks[(ks.indexOf(S.filter) + (e.key === 'ArrowRight' ? 1 : ks.length - 1)) % ks.length]);
   } else if (e.key === 'Enter') {
     if (e.target.closest?.('button, .options')) return;      // 焦點在按鈕上就按那顆按鈕
     e.preventDefault();
@@ -571,7 +595,7 @@ const onMessage = {
   // 外殼選好資料夾之後的結果；清單已經先送來了
   folderAdded: m => {
     const p = all().find(x => x.path.toLowerCase() === m.path.toLowerCase());
-    S.q = $('#q').value = ''; S.mode = 'full'; S.sel = p.id;
+    S.q = $('#q').value = ''; S.filter = null; S.mode = 'full'; S.sel = p.id;
     render({ scroll: true });
     $('#q').focus({ preventScroll: true });
     note({ added: `已加入 ${label(p)}`, listed: `${label(p)} 已經在清單裡`, unhidden: `${label(p)} 已回到清單` }[m.result]);

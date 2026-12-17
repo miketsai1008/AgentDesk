@@ -153,6 +153,15 @@ body[data-mode="compact"] .list, [data-mode="compact"] .options { display: none;
   background: var(--raised); border: 1px solid var(--ink); border-radius: 6px; user-select: text;
 }
 
+/* ---- 依 CLI 篩選 ---- */
+.filters { flex: none; display: flex; gap: 4px; margin: 6px 2px 0; border-bottom: 1px solid var(--line); }
+.filters .cli { --cli: var(--ink); }
+.filters .cli-claude { --cli: var(--claude); } .filters .cli-codex { --cli: var(--codex); } .filters .cli-antigravity { --cli: var(--antigravity); }
+.filters .cli[aria-pressed="false"] { border-top-color: transparent; background: none; color: var(--muted); }
+.filters .cli[aria-pressed="false"]:hover { background: color-mix(in srgb, var(--cli) 13%, transparent); color: var(--cli); }
+.filters .keys { margin-left: auto; align-self: center; }
+.filters .count { font-weight: 400; }
+
 /* ---- 清單 ---- */
 .list { flex: 1 0 200px; min-height: 0; height: 0; overflow-y: auto; padding: 0 2px 20px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .list.empty { display: flex; }
