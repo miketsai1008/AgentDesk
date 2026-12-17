@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW" data-theme="system">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>專案啟動器</title>
+<style>
+/* 設計原則：
+   1. 畫面上唯一的彩色就是 CLI 的代表色，其他一律墨色與灰階。
+   2. 同一時間只有一顆實心按鈕，它就是按 Enter 會發生的事。
+   3. 「接續上次」與啟動提示長得像即將打開的終端機分頁。 */
+:root {
+  color-scheme: light dark;
+  --bg:      light-dark(#E9EDF1, #23282F);
+  --raised:  light-dark(#FBFCFD, #2F363F);
+  --hover:   light-dark(#DFE5EB, #2A3038);
+  --ink:     light-dark(#17202B, #EEF2F6);
+  --muted:   light-dark(#4C5967, #ABB6C2);
+  --line:    light-dark(#C3CCD5, #454F5A);
+  --claude:  light-dark(#9A4300, #FFB27A);
+  --codex:   light-dark(#006653, #62D6B8);
+  --agy:     light-dark(#6238B8, #C0AAFF);
+  --term:    light-dark(#1A2430, #14191F);
+  --term-strip: light-dark(#2B3846, #1C232B);
+  --ui: "Segoe UI", "Microsoft JhengHei UI", "Microsoft JhengHei", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, "Microsoft JhengHei UI", monospace;
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"]  { color-scheme: dark; }
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: flex; flex-direction: column;
+  background: var(--bg); color: var(--ink);
+  font: 14px/1.45 var(--ui);
+  user-select: none;
+}
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+svg { display: block; flex: none; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+.cli-claude { --cli: var(--claude); }
+.cli-codex  { --cli: var(--codex); }
+.cli-agy    { --cli: var(--agy); }
+
+.app {
+  flex: 1; min-height: 0; overflow-y: auto;
+  display: flex; flex-direction: column;
+  padding: 16px 20px 0;
+}
+
+/* ---- 按鈕 ---- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  height: 30px; padding: 0 10px; white-space: nowrap;
+  background: transparent; border: 1px solid transparent; border-radius: 5px;
+}
+.btn:hover { background: color-mix(in srgb, var(--ink) 11%, transparent); }
+.btn.outline { border-color: color-mix(in srgb, var(--ink) 34%, transparent); }
+.btn.solid { background: var(--ink); color: var(--bg); border-color: var(--ink); font-weight: 600; }
+.btn.solid:hover { background: color-mix(in srgb, var(--ink) 86%, var(--bg)); }
+.btn.icon { width: 26px; padding: 0; color: var(--muted); }
+.btn.icon:hover { color: var(--ink); }
+
+/* CLI 標籤：縮小版的終端機分頁 */
+.cli {
+  display: inline-flex; align-items: center; gap: 5px;
+  height: 26px; padding: 0 8px; white-space: nowrap;
+  border: 0; border-top: 3px solid var(--cli); border-radius: 4px 4px 0 0;
+  background: color-mix(in srgb, var(--cli) 13%, transparent);
+  color: var(--cli); font-size: 13px; font-weight: 600;
+}
+button.cli:hover { background: color-mix(in srgb, var(--cli) 24%, transparent); }
+
+/* ---- 接續上次 ---- */
+.term { color-scheme: dark; background: var(--term); color: var(--ink); }
+.hero-wrap { flex: none; margin: 2px; border-radius: 8px; box-shadow: 0 0 0 1px light-dark(transparent, #39434E); }
+.hero { border-radius: 8px; }
+/* 外框畫在外層：內層固定深色，墨色在那裡會變成淺的 */
+.hero-wrap:has(.sel) { outline: 2px solid var(--ink); outline-offset: 2px; }
+.strip {
+  display: flex; align-items: flex-end; gap: 12px;
+  height: 40px; padding: 0 16px 0 12px;
+  background: var(--term-strip); border-radius: 8px 8px 0 0;
+}
+.strip .cli { height: 33px; padding: 0 12px; background: var(--term); border-radius: 6px 6px 0 0; font-size: 14px; }
+.strip .cli:hover { background: color-mix(in srgb, var(--cli) 18%, var(--term)); }
+.strip h1 { margin: 0; font-size: 14px; font-weight: 600; line-height: 33px; }
+.strip time { margin-left: auto; line-height: 33px; color: var(--muted); }
+.hero-body { display: flex; align-items: center; gap: 20px; padding: 14px 16px 12px 20px; }
+.hero-id { flex: 1; min-width: 0; }
+.hero-name { font-size: 25px; font-weight: 600; line-height: 1.25; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.hero-session { margin-top: 2px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hero-session b { color: var(--ink); font-weight: 400; }
+.hero-act { display: flex; align-items: center; gap: 4px; }
+.hero-act .go { height: 42px; padding: 0 16px; margin-right: 4px; font-size: 16px; gap: 10px; }
+kbd {
+  font: 12px/18px var(--ui); padding: 0 6px; border-radius: 3px;
+  border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+}
+.prompt {
+  display: flex; padding: 0 20px 13px; font: 13px/1.5 var(--mono);
+  white-space: nowrap; color: var(--muted);
+}
+.prompt .cmd { flex: none; color: var(--ink); padding-left: 1ch; }
+
+/* 路徑：前段可省略，最後一段盡量完整 */
+.path { display: flex; min-width: 0; white-space: pre; }
+.path .head { flex: 0 1 auto; min-width: 3ch; overflow: hidden; text-overflow: ellipsis; }
+.path .tail { flex: none; max-width: calc(100% - 5ch); overflow: hidden; text-overflow: ellipsis; }
+
+/* ---- 搜尋列 ---- */
+.tools { flex: none; display: flex; align-items: center; gap: 12px; padding: 14px 2px 6px; }
+.search { position: relative; flex: 1; max-width: 400px; min-width: 160px; }
+.search svg { position: absolute; left: 10px; top: 9px; color: var(--muted); pointer-events: none; }
+.search input {
+  width: 100%; height: 34px; padding: 0 58px 0 34px;
+  background: var(--raised); border: 1px solid var(--line); border-radius: 6px;
+  user-select: text;
+}
+.search input::placeholder { color: var(--muted); opacity: 1; }
+.search input:focus { outline: none; border-color: var(--ink); }
+.search .btn { position: absolute; right: 3px; top: 3px; height: 28px; padding: 0 8px; color: var(--muted); font-size: 13px; }
+.keys { color: var(--muted); font-size: 12.5px; white-space: nowrap; display: flex; gap: 12px; }
+.keys kbd { margin-right: 4px; }
+.tools .add { margin-left: auto; }
+
+/* ---- 清單 ---- */
+.list { flex: 1 0 200px; min-height: 0; height: 0; overflow-y: auto; padding: 0 2px 20px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.list h2 { margin: 0; padding: 12px 10px 5px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.row {
+  display: grid; align-items: center; column-gap: 14px;
+  grid-template: "cli id sess act" auto / 108px minmax(0, 1fr) minmax(0, 156px) auto;
+  padding: 6px 4px 6px 10px; border-radius: 6px;
+  scroll-margin: 40px 0 12px;
+}
+.row:hover { background: var(--hover); }
+.row.sel { background: var(--raised); box-shadow: inset 0 0 0 2px var(--ink); }
+.c-cli { grid-area: cli; } .c-id { grid-area: id; min-width: 0; } .c-sess { grid-area: sess; min-width: 0; } .c-act { grid-area: act; }
+.name { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 15px; white-space: nowrap; }
+.name b { font-weight: 600; flex: 0 1 auto; min-width: 5ch; overflow: hidden; text-overflow: ellipsis; }
+.name .wt { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 0 1 auto; }
+.name .wt span { overflow: hidden; text-overflow: ellipsis; }
+.name .wt svg { color: var(--muted); }
+.c-id:has(.wt) b { flex-shrink: 0; max-width: 55%; }
+.sub { font-size: 12.5px; color: var(--muted); }
+.title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.title.none { color: var(--muted); }
+.c-act { display: grid; grid-template-columns: 54px 80px 60px 26px 26px; gap: 2px; align-items: center; }
+.c-act .go { grid-column: 1; padding: 0 6px; } .c-act .pick { grid-column: 2; padding: 0 6px; } .c-act .new { grid-column: 3; padding: 0 6px; }
+.c-act .pin { grid-column: 4; opacity: 0; } .c-act .more { grid-column: 5; }
+.row:hover .pin, .row.sel .pin, .row .pin:focus-visible { opacity: 1; }
+.row.gone .name b { font-weight: 400; color: var(--muted); text-decoration: line-through; }
+.row.gone .title { display: flex; align-items: center; gap: 5px; }
+.gone .cli, .hidden-row .cli { border-top-style: dashed; background: none; color: var(--muted); }
+.gone .c-act .btn, .hidden-row .c-act .btn { grid-column: 1 / 3; justify-self: start; padding: 0 12px; }
+.rename {
+  display: block; width: 100%; height: 24px; margin-block: -1px; padding: 0 6px; margin-left: -7px; font-size: 15px; font-weight: 600; user-select: text;
+  background: var(--bg); border: 1px solid var(--ink); border-radius: 4px; outline: none;
+}
+.fold { color: var(--muted); margin: 10px 0 2px; font-size: 13px; }
+.fold svg { transition: transform .12s; } .fold[aria-expanded="false"] svg { transform: rotate(-90deg); }
+
+.blank { padding: 36px 10px; max-width: 34em; user-select: text; }
+.blank strong { display: block; font-size: 17px; font-weight: 600; margin-bottom: 4px; overflow-wrap: anywhere; }
+.blank p { margin: 0 0 16px; color: var(--muted); }
+.blank.first { margin: auto; padding-bottom: 80px; }
+.blank.first strong { font-size: 25px; margin-bottom: 8px; }
+.blank.first .cli { margin-right: 6px; }
+.blank.first .tabs { margin-bottom: 22px; border-bottom: 1px solid var(--line); }
+
+/* ---- 選單、對話框、提示 ---- */
+.menu {
+  position: fixed; z-index: 20; min-width: 216px; padding: 4px;
+  background: var(--raised); border: 1px solid var(--line); border-radius: 7px;
+  box-shadow: 0 8px 24px rgb(10 20 30 / .28);
+}
+.menu p { margin: 0; padding: 6px 10px 4px; font-size: 12.5px; color: var(--muted); }
+.menu button {
+  display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; padding: 0 10px;
+  background: none; border: 0; border-radius: 4px; text-align: left; white-space: nowrap;
+}
+.menu button:hover, .menu button:focus { background: color-mix(in srgb, var(--ink) 11%, transparent); }
+.menu button:focus-visible { outline-offset: -2px; }
+.menu .swatch { width: 14px; height: 10px; border-radius: 3px 3px 0 0; background: var(--cli); }
+.menu .note { margin-left: auto; padding-left: 16px; font-size: 12.5px; color: var(--muted); }
+.menu .note.code { font-family: var(--mono); }
+
+dialog {
+  width: min(500px, calc(100vw - 32px)); padding: 20px; color: var(--ink);
+  background: var(--raised); border: 1px solid var(--line); border-radius: 8px;
+  box-shadow: 0 16px 48px rgb(10 20 30 / .35);
+}
+dialog::backdrop { background: rgb(10 16 22 / .45); }
+dialog h2 { margin: 0 0 14px; font-size: 18px; font-weight: 600; }
+dialog label { display: block; margin-bottom: 5px; }
+dialog input { width: 100%; height: 34px; padding: 0 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 5px; user-select: text; }
+dialog input:focus { outline: none; border-color: var(--ink); }
+dialog .msg { min-height: 20px; margin: 6px 0 14px; font-size: 13px; color: var(--muted); }
+dialog .msg.err { color: var(--ink); font-weight: 600; }
+dialog .foot { display: flex; justify-content: flex-end; gap: 8px; }
+
+.toast {
+  /* 佔自己的高度、把清單往上讓，不蓋住任何一列 */
+  margin: 8px 22px 12px; border-radius: 8px; box-shadow: 0 0 0 1px light-dark(transparent, #4A5663);
+  animation: rise .16s ease-out;
+}
+@keyframes rise { from { transform: translateY(8px); } }
+.toast.note { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 8px 6px 16px; min-height: 42px; }
+.toast .strip { height: 36px; padding: 0 6px 0 10px; }
+.toast .strip .cli, .toast .strip span { height: 30px; line-height: 27px; font-size: 13px; }
+.toast .strip .btn { margin-left: auto; align-self: center; }
+.toast .out { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 24px; padding: 10px 18px 12px; font: 13px/1.55 var(--mono); user-select: text; overflow-wrap: anywhere; }
+.toast .out .cmd { font-size: 16px; }
+.toast .out .cwd { color: var(--muted); }
+
+/* ---- 原型專用控制列（正式版整段移除） ---- */
+.proto {
+  flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 2px 18px; padding: 4px 20px;
+  border-top: 1px dashed var(--muted); color: var(--muted); font-size: 12.5px;
+}
+.proto fieldset { display: flex; align-items: center; gap: 10px; margin: 0; padding: 0; border: 0; }
+.proto label { display: flex; align-items: center; gap: 4px; line-height: 26px; cursor: pointer; }
+.proto input { margin: 0; accent-color: var(--muted); }
+.proto .now { margin-left: auto; }
+
+@media (max-width: 800px) {
+  .app { padding-inline: 14px; }
+  .proto { padding-inline: 14px; }
+  .toast { margin-inline: 16px; }
+  .proto .now { display: none; }
+  .keys { display: none; }
+  .row {
+    grid-template: "cli id id" auto "cli sess act" auto / 108px minmax(0, 1fr) auto;
+    padding-block: 8px; row-gap: 2px;
+  }
+  .c-sess { display: flex; align-items: baseline; gap: 10px; }
+  .c-sess .sub { flex: none; }
+  .row.gone .c-sess { flex-wrap: nowrap; }
+}
+@media (max-width: 560px) {
+  .hero-body { flex-wrap: wrap; row-gap: 10px; }
+  .hero-id { flex-basis: 100%; }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<main class="app">
+  <div class="hero-wrap" id="hero"></div>
+  <div class="tools" id="tools">
+    <div class="search">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3.5 3.5"/></svg>
+      <input id="q" type="text" placeholder="搜尋專案名稱或路徑" aria-label="搜尋專案名稱或路徑" autocomplete="off" spellcheck="false"
+             role="combobox" aria-expanded="true" aria-controls="list">
+      <button class="btn" data-act="clear" id="clear" hidden tabindex="-1">清除</button>
+    </div>
+    <div class="keys" aria-hidden="true"><span><kbd>↑</kbd><kbd>↓</kbd>移動</span><span><kbd>Enter</kbd>接續</span><span><kbd>Esc</kbd>清除搜尋</span></div>
+    <button class="btn outline add" data-act="add" data-k="add">加入資料夾</button>
+  </div>
+  <div class="list" id="list" role="grid" aria-label="專案清單" tabindex="-1"></div>
+</main>
+
+<div id="toasts" role="status" aria-live="polite"></div>
+
+<footer class="proto" aria-label="原型專用控制">
+  <span>原型專用</span>
+  <fieldset><label><input type="radio" name="theme" value="system" checked>跟隨系統</label><label><input type="radio" name="theme" value="light">淺色</label><label><input type="radio" name="theme" value="dark">深色</label></fieldset>
+  <fieldset><label><input type="radio" name="data" value="sample" checked>範例專案</label><label><input type="radio" name="data" value="empty">第一次使用</label></fieldset>
+  <span class="now">「現在」固定為 2026/12/17 13:30</span>
+</footer>
+
+<div class="menu" id="menu" role="menu" hidden></div>
+
+<dialog id="dlg" aria-labelledby="dlg-h">
+  <form method="dialog" id="dlg-form" novalidate>
+    <h2 id="dlg-h">加入資料夾</h2>
+    <label for="dlg-path">資料夾路徑</label>
+    <input id="dlg-path" type="text" autocomplete="off" spellcheck="false" placeholder="D:\Works\MyProject">
+    <p class="msg" id="dlg-msg" role="alert"></p>
+    <div class="foot"><button type="button" class="btn outline" id="dlg-cancel">取消</button><button type="submit" class="btn solid">加入資料夾</button></div>
+  </form>
+</dialog>
+
+<script>
+'use strict';
+
+/* ---------- 資料 ---------- */
+const NOW = new Date('2026-12-17T13:30:00');
+
+const CLI = {
+  claude: { name: 'Claude',      resume: 'claude --continue',   pick: 'claude --resume', fresh: 'claude' },
+  codex:  { name: 'Codex',       resume: 'codex resume --last', pick: 'codex resume',    fresh: 'codex' },
+  agy:    { name: 'Antigravity', resume: 'agy --continue',      pick: null,              fresh: 'agy' },  // 沒有 resume 選單的啟動參數
+};
+
+// last = 上次用的 CLI；cli = 目前選定要用的 CLI（預設等於 last）
+const P = (name, path, last, time, title, extra) => ({ id: 'p' + (++P.n), name, path, last, cli: last, time, title, ...extra });
+P.n = 0;
+
+const sample = [
+  P('ShopFront_Git', 'D:\\Works\\Acme\\ShopFront\\ShopFront_Git', 'claude', '2026-12-17T13:17', '結帳流程重構', { pinned: true }),
+  P('Inventory-API_GIT', 'D:\\Works\\Acme\\Inventory-API\\Inventory-API_GIT', 'claude', '2026-12-16T05:05', '庫存同步', { pinned: true }),
+  P('Inventory-API', 'D:\\Works\\Acme\\Inventory-API\\Inventory-API_GIT-worktrees\\feature-batch-import', 'claude', '2026-12-10T22:41', '新增批次匯入', { worktree: 'feature-batch-import' }),
+  P('Reports', 'D:\\Works\\Acme\\ShopFront\\Reports', 'codex', '2026-12-11T14:31', ''),
+  P('Blog_GIT', 'D:\\Works\\Personal\\Blog\\Blog_GIT', 'claude', '2026-12-09T20:53', '文章分類'),
+  P('MobileApp_Git', 'D:\\Works\\Contoso\\MobileApp\\MobileApp_Git', 'claude', '2026-12-09T12:11', 'Git flow 版本管理'),
+  P('Dashboard', 'D:\\Works\\Contoso\\Dashboard\\Dashboard_GIT-worktrees\\feature-charts', 'claude', '2026-12-08T20:07', 'GUI 建置問題檢查', { worktree: 'feature-charts' }),
+  P('Dashboard_Git', 'D:\\Works\\Contoso\\Dashboard\\Dashboard_Git', 'claude', '2026-12-08T13:28', 'feature/charts worktree checkout'),
+  P('NoteTool_GIT', 'D:\\Projects\\NoteTool\\NoteTool_GIT', 'claude', '2026-12-04T20:00', ''),
+  // 範例資料都是虛構的；以下兩筆用來展示狀態
+  P('Demo-LabelTool', 'D:\\Projects\\demo\\Demo-LabelTool', 'agy', '2026-12-07T16:42', '標籤匯出格式調整'),
+  P('Demo-LineScan_Git', 'D:\\Works\\DEMO\\WS\\LineScan\\Demo-LineScan_Git', 'claude', '2026-11-27T10:05', '掃描速度測試', { missing: true }),
+];
+
+const stores = { sample, empty: [] };
+const S = { store: 'sample', q: '', sel: 'hero', renaming: null, showHidden: false };
+const all = () => stores[S.store];
+const find = id => id === 'hero' ? heroProject() : all().find(p => p.id === id);
+
+/* ---------- 小工具 ---------- */
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const defaultName = p => p.worktree ? `${p.name} › ${p.worktree}` : p.name;
+const label = p => p.alias || defaultName(p);
+const hasSession = p => !!p.last;
+
+function when(iso) {
+  const d = new Date(iso), day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate());
+  const diff = Math.round((day(NOW) - day(d)) / 864e5);
+  if (diff === 0) return '今天 ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  if (diff === 1) return '昨天';
+  const md = `${d.getMonth() + 1}/${d.getDate()}`;
+  return d.getFullYear() === NOW.getFullYear() ? md : `${d.getFullYear()}/${md}`;
+}
+const fullTime = iso => iso.replace('T', ' ').replace(/-/g, '/');
+
+const svg = (d, s = 16) => `<svg width="${s}" height="${s}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const I = {
+  down: svg('<path d="m4 6 4 4 4-4"/>', 12),
+  dots: svg('<g fill="currentColor" stroke="none"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></g>'),
+  pin: svg('<path d="M5.5 2h5M6.5 2v4.5L4 9.5h8L9.500 6.500V2M8 9.500V14"/>'),
+  unpin: svg('<path fill="currentColor" d="M5.500 2h5M6.500 2v4.500L4 9.500h8L9.500 6.500V2z"/><path d="M8 9.500V14"/>'),
+  branch: svg('<circle cx="4.500" cy="3.500" r="1.500"/><circle cx="4.500" cy="12.500" r="1.500"/><circle cx="11.500" cy="5" r="1.500"/><path d="M4.500 5v6M11.500 6.500c0 2.500-7 1.500-7 4"/>', 14),
+  warn: svg('<path d="M8 2 14.500 13.500h-13zM8 6.500v3M8 11.700v.1"/>', 14),
+};
+
+function pathHtml(path, suffix = '') {
+  const i = path.lastIndexOf('\\');
+  return `<span class="path" title="${esc(path)}"><span class="head">${esc(path.slice(0, i))}</span><span class="tail">${esc(path.slice(i) + suffix)}</span></span>`;
+}
+
+/* ---------- 查詢 ---------- */
+const byTime = (a, b) => b.time.localeCompare(a.time);
+function matches(p) {
+  const hay = `${label(p)} ${defaultName(p)} ${p.path}`.toLowerCase();
+  return S.q.toLowerCase().split(/\s+/).every(w => hay.includes(w));
+}
+// 最後用過、而且真的能接續的專案
+const heroProject = () => all().filter(p => !p.hidden && !p.missing && hasSession(p)).sort(byTime)[0];
+function groups() {
+  const hit = all().filter(matches).sort(byTime);
+  return {
+    pinned: hit.filter(p => p.pinned && !p.hidden),
+    recent: hit.filter(p => !p.pinned && !p.hidden),
+    hidden: hit.filter(p => p.hidden),
+  };
+}
+function order() {
+  const g = groups();
+  return [...(heroProject() ? ['hero'] : []), ...g.pinned.map(p => p.id), ...g.recent.map(p => p.id)];
+}
+
+/* ---------- 畫面 ---------- */
+const cliTab = (p, key, tab, tag = 'button') => tag === 'button'
+  ? `<button class="cli cli-${p.cli}" data-act="cli" data-id="${key}" data-k="${key}:cli" tabindex="${tab}" aria-haspopup="menu" title="換成別的 CLI" aria-label="${CLI[p.cli].name}，換成別的 CLI">${CLI[p.cli].name}${I.down}</button>`
+  : `<span class="cli cli-${p.cli}">${CLI[p.cli].name}</span>`;
+
+function renderHero() {
+  const p = heroProject(), el = $('#hero');
+  el.hidden = !p;
+  if (!p) { el.innerHTML = ''; return; }
+  const sel = S.sel === 'hero', c = CLI[p.cli], b = (act, cls, text, extra = '') =>
+    `<button class="btn ${cls}" data-act="${act}" data-id="hero" data-k="hero:${act}" ${extra}>${text}</button>`;
+  el.innerHTML = `
+  <section class="hero term cli-${p.cli} ${sel ? 'sel' : ''}" id="row-hero" data-row="hero" aria-label="接續上次">
+    <div class="strip">${cliTab(p, 'hero', 0)}<h1>接續上次</h1><time title="${fullTime(p.time)}">${when(p.time)}</time></div>
+    <div class="hero-body">
+      <div class="hero-id">
+        <div class="hero-name">${esc(label(p))}</div>
+        <div class="hero-session">${p.cli !== p.last ? `<b>改用 ${c.name}</b>（上次用 ${CLI[p.last].name}）` : p.title ? `<b>${esc(p.title)}</b>` : '無標題的 session'}</div>
+      </div>
+      <div class="hero-act">
+        ${b('resume', 'go ' + (sel ? 'solid' : 'outline'), '接續' + (sel ? '<kbd>Enter</kbd>' : ''))}
+        ${c.pick ? b('pick', '', '選 session') : ''}
+        ${b('new', '', '新開' + I.down, 'aria-haspopup="menu"')}
+      </div>
+    </div>
+    <div class="prompt">${pathHtml(p.path, '>')}<span class="cmd">${c.resume}</span></div>
+  </section>`;
+}
+
+function rowHtml(p) {
+  const sel = S.sel === p.id, tab = sel ? 0 : -1, c = CLI[p.cli], switched = hasSession(p) && p.cli !== p.last;
+  const b = (act, cls, text, extra = '') => `<button class="btn ${cls}" data-act="${act}" data-id="${p.id}" data-k="${p.id}:${act}" tabindex="${tab}" ${extra}>${text}</button>`;
+  const main = sel ? 'solid' : 'outline';
+
+  const name = S.renaming === p.id
+    ? `<input class="rename" id="rename" value="${esc(label(p))}" placeholder="${esc(defaultName(p))}" aria-label="顯示名稱，留空會還原成 ${esc(defaultName(p))}" spellcheck="false">`
+    : `<div class="name" title="${esc(label(p))}"><b>${esc(p.alias || p.name)}</b>${p.worktree && !p.alias ? `<span class="wt" title="worktree：${esc(p.worktree)}">${I.branch}<span>${esc(p.worktree)}</span></span>` : ''}</div>`;
+
+  let title, sub = when(p.time), acts;
+  if (p.missing) {
+    title = `<div class="title">${I.warn}找不到資料夾</div>`;
+    acts = b('remove', main, '從清單移除');
+  } else {
+    title = !hasSession(p) ? '<div class="title none">還沒有 session</div>'
+      : switched ? `<div class="title">改用 ${c.name}</div>`
+      : p.title ? `<div class="title" title="${esc(p.title)}">${esc(p.title)}</div>` : '<div class="title none">無標題</div>';
+    if (!hasSession(p)) sub = '剛加入';
+    else if (switched) sub = `上次用 ${CLI[p.last].name}，${sub}`;
+    acts = (hasSession(p) ? b('resume', 'go ' + main, '接續') + (c.pick ? b('pick', 'pick', '選 session') : '') : '')
+      + b('new', 'new ' + (hasSession(p) ? '' : main), '新開' + I.down, 'aria-haspopup="menu"')
+      + b('pin', 'icon pin', p.pinned ? I.unpin : I.pin, `title="${p.pinned ? '取消釘選' : '釘選'}" aria-label="${p.pinned ? '取消釘選' : '釘選'} ${esc(label(p))}"`)
+      + b('more', 'icon more', I.dots, `title="更多" aria-label="${esc(label(p))} 的更多動作" aria-haspopup="menu"`);
+  }
+  return `<div class="row ${sel ? 'sel' : ''} ${p.missing ? 'gone' : ''}" role="row" id="row-${p.id}" data-row="${p.id}" aria-selected="${sel}">
+    <div class="c-cli" role="gridcell">${cliTab(p, p.id, tab, p.missing ? 'span' : 'button')}</div>
+    <div class="c-id" role="gridcell">${name}<div class="sub">${pathHtml(p.path)}</div></div>
+    <div class="c-sess" role="gridcell">${title}<div class="sub" title="${fullTime(p.time)}">${sub}</div></div>
+    <div class="c-act" role="gridcell">${acts}</div></div>`;
+}
+
+const hiddenRowHtml = p => `<div class="row hidden-row" role="row">
+    <div class="c-cli" role="gridcell">${cliTab(p, p.id, -1, 'span')}</div>
+    <div class="c-id" role="gridcell"><div class="name"><b>${esc(label(p))}</b></div><div class="sub">${pathHtml(p.path)}</div></div>
+    <div class="c-sess" role="gridcell"><div class="title">${esc(p.title || '無標題')}</div><div class="sub">${when(p.time)}</div></div>
+    <div class="c-act" role="gridcell"><button class="btn outline" data-act="unhide" data-id="${p.id}" data-k="${p.id}:unhide">取消隱藏</button></div></div>`;
+
+function renderList() {
+  const g = groups(), el = $('#list'), none = !g.pinned.length && !g.recent.length;
+  $('#tools').hidden = !all().length;
+  if (!all().length) {
+    el.innerHTML = `<div class="blank first"><div class="tabs">${['claude', 'codex', 'agy'].map(k => `<span class="cli cli-${k}">${CLI[k].name}</span>`).join('')}</div>
+      <strong>還沒有任何專案</strong>
+      <p>在專案資料夾裡用過 Claude、Codex 或 Antigravity 之後，專案會自動出現在這裡。想現在就開始，可以先加入一個資料夾。</p>
+      <button class="btn solid" data-act="add" data-k="add">加入資料夾</button></div>`;
+    el.style.display = 'flex';
+    return;
+  }
+  el.style.display = '';
+  let h = '';
+  if (g.pinned.length) h += `<h2>釘選</h2>` + g.pinned.map(rowHtml).join('');
+  if (g.recent.length) h += `<h2>最近</h2>` + g.recent.map(rowHtml).join('');
+  if (none) h += S.q
+    ? `<div class="blank"><strong>找不到符合「${esc(S.q)}」的專案</strong><p>名稱和路徑都比對過了。${g.hidden.length ? '不過已隱藏的專案裡有符合的，列在下面。' : '換個關鍵字，或把資料夾加進來。'}</p><button class="btn outline" data-act="clear">清除搜尋</button></div>`
+    : `<div class="blank"><strong>清單上沒有專案</strong><p>所有專案都已隱藏，可以從下面找回來。</p></div>`;
+  if (g.hidden.length) {
+    const open = S.showHidden || (S.q && none);
+    h += `<button class="btn fold" data-act="fold" data-k="fold" aria-expanded="${!!open}">${I.down}已隱藏 ${g.hidden.length} 個專案</button>`;
+    if (open) h += g.hidden.map(hiddenRowHtml).join('');
+  }
+  el.innerHTML = h;
+}
+
+function render({ scroll = false } = {}) {
+  const ord = order();
+  if (!ord.includes(S.sel)) S.sel = (S.q ? ord.find(id => id !== 'hero') : ord[0]) ?? null;
+  const key = document.activeElement?.dataset?.k;
+  renderHero(); renderList();
+  $('#clear').hidden = !S.q;
+  const q = $('#q');
+  S.sel ? q.setAttribute('aria-activedescendant', 'row-' + S.sel) : q.removeAttribute('aria-activedescendant');
+  // 重畫後把焦點還給同一顆按鈕；按鈕不在了就回搜尋框
+  if (key && !document.activeElement?.dataset?.k) (document.querySelector(`[data-k="${key}"]`) || q).focus({ preventScroll: true });
+  if (scroll) {
+    if (S.sel === ord.find(id => id !== 'hero')) $('#list').scrollTop = 0;
+    else document.getElementById('row-' + S.sel)?.scrollIntoView({ block: 'nearest' });
+  }
+}
+
+/* ---------- 提示 ---------- */
+let toastTimer;
+function showToast(html, ms) {
+  clearTimeout(toastTimer);
+  $('#toasts').innerHTML = html;
+  toastTimer = setTimeout(closeToast, ms);
+  if (S.sel !== 'hero') document.getElementById('row-' + S.sel)?.scrollIntoView({ block: 'nearest' });
+}
+function closeToast() { clearTimeout(toastTimer); $('#toasts').innerHTML = ''; }
+let undoFn = null;
+function note(text, undo) {
+  undoFn = undo || null;
+  showToast(`<div class="toast term note"><span>${esc(text)}</span>${undo ? '<button class="btn outline" data-act="undo">復原</button>' : '<button class="btn" data-act="toast-close">關閉</button>'}</div>`, undo ? 8000 : 4000);
+}
+
+/* ---------- 動作 ---------- */
+// 正式版在這裡把 { cmd, cwd } 交給 C# 外殼，由它開 Windows Terminal 新分頁
+function launch(p, cli, cmd) {
+  if (p.missing) return note(`無法啟動：找不到 ${label(p)} 的資料夾`);
+  showToast(`<div class="toast term cli-${cli}"><div class="strip"><span class="cli cli-${cli}">${CLI[cli].name}</span><span>將開啟新分頁</span><button class="btn" data-act="toast-close">關閉</button></div>
+    <div class="out"><div class="cmd">${cmd}</div><div class="cwd">工作目錄 ${esc(p.path)}</div></div></div>`, 7000);
+}
+function primary(id) {
+  const p = find(id);
+  if (!p) return;
+  if (!p.missing && !hasSession(p)) return openNewMenu(id);
+  launch(p, p.cli, CLI[p.cli].resume);
+}
+const swatch = k => `<span class="swatch cli-${k}"></span>`;
+const trigger = (id, act) => document.querySelector(`[data-k="${id}:${act}"]`);
+
+function openNewMenu(id) {
+  const p = find(id);
+  openMenu(trigger(id, 'new'), '用哪個 CLI 開新的 session', Object.keys(CLI).map(k => ({
+    html: `${swatch(k)}${CLI[k].name}<span class="note code">${CLI[k].fresh}</span>`, run: () => launch(p, k, CLI[k].fresh),
+  })), p.cli);
+}
+function startRename(p) {
+  S.sel = p.id; S.renaming = p.id; render({ scroll: true });
+  const i = $('#rename'); i.focus(); i.select();
+}
+function endRename(save) {
+  const p = find(S.renaming), i = $('#rename');
+  if (!p || !i) return;
+  const v = i.value.trim();
+  S.renaming = null;                       // 先清掉，重畫觸發的 blur 才不會再進來一次
+  if (save) p.alias = v && v !== defaultName(p) ? v : '';
+  render(); $('#q').focus();
+}
+function setHidden(p, v) { p.hidden = v; if (!groups().hidden.length) S.showHidden = false; render(); }
+
+const actions = {
+  resume: (p, id) => primary(id),
+  pick: p => CLI[p.cli].pick && launch(p, p.cli, CLI[p.cli].pick),
+  new: (p, id) => openNewMenu(id),
+  cli: (p, id) => openMenu(trigger(id, 'cli'), '這個專案改用', Object.keys(CLI).map(k => ({
+    html: `${swatch(k)}${CLI[k].name}${k === p.last ? '<span class="note">上次使用</span>' : ''}`, checked: k === p.cli,
+    run: () => { p.cli = k; render(); },
+  })), p.cli),
+  pin: p => { p.pinned = !p.pinned; S.sel = p.id; render({ scroll: true }); note(p.pinned ? `已釘選 ${label(p)}` : `已取消釘選 ${label(p)}`); },
+  more: (p, id) => openMenu(trigger(id, 'more'), '', [
+    { html: p.pinned ? '取消釘選' : '釘選', run: () => actions.pin(p) },
+    { html: '更改顯示名稱', run: () => startRename(p) },
+    { html: '隱藏', run: () => { setHidden(p, true); note(`已隱藏 ${label(p)}`, () => setHidden(p, false)); } },
+  ]),
+  unhide: p => { p.hidden = false; S.sel = p.id; render({ scroll: true }); note(`${label(p)} 已回到清單`); },
+  remove: p => {
+    const arr = all(), i = arr.indexOf(p);
+    arr.splice(i, 1); render();
+    note(`已從清單移除 ${label(p)}`, () => { arr.splice(i, 0, p); render(); });
+  },
+  fold: () => { S.showHidden = !S.showHidden; render(); const f = $('.fold'); if (S.showHidden) f?.scrollIntoView({ block: 'start' }); },
+  clear: () => { setQuery(''); $('#q').focus(); },
+  add: () => { $('#dlg-path').value = ''; setMsg(); $('#dlg').showModal(); },
+  undo: () => { const f = undoFn; closeToast(); f?.(); },
+  'toast-close': closeToast,
+};
+
+function setQuery(v) {
+  S.q = v.trim();
+  if ($('#q').value.trim() !== S.q) $('#q').value = v;
+  const ord = order(), rows = ord.filter(id => id !== 'hero');
+  // 搜尋中 Enter 應該打開搜尋結果，不是「接續上次」；沒有結果時也不可以誤開
+  S.sel = S.q ? (rows.find(id => !find(id).missing) ?? rows[0] ?? null) : 'hero';
+  render({ scroll: true });
+}
+
+/* ---------- 選單 ---------- */
+let menuItems = null, menuFrom = null, menuTop = 0;
+function openMenu(anchor, heading, items, focusCli) {
+  closeMenu();
+  const m = $('#menu');
+  menuItems = items; menuFrom = anchor.dataset.k;
+  m.innerHTML = (heading ? `<p>${heading}</p>` : '') + items.map((it, i) =>
+    `<button role="${it.checked === undefined ? 'menuitem' : 'menuitemradio'}" ${it.checked === undefined ? '' : `aria-checked="${it.checked}"`} data-i="${i}">${it.html}</button>`).join('');
+  m.hidden = false;
+  const a = anchor.getBoundingClientRect(), r = m.getBoundingClientRect();
+  menuTop = a.top;
+  m.style.left = Math.max(8, Math.min(a.left, innerWidth - r.width - 8)) + 'px';
+  m.style.top = (a.bottom + 4 + r.height > innerHeight - 8 ? Math.max(8, a.top - r.height - 4) : a.bottom + 4) + 'px';
+  const idx = focusCli ? Object.keys(CLI).indexOf(focusCli) : 0;
+  m.querySelectorAll('button')[idx].focus();
+}
+function closeMenu(refocus) {
+  if (!menuItems) return;
+  menuItems = null; $('#menu').hidden = true;
+  if (refocus) (document.querySelector(`[data-k="${menuFrom}"]`) || $('#q')).focus({ preventScroll: true });
+}
+$('#menu').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const it = menuItems[b.dataset.i];
+  closeMenu(true); it.run();
+});
+$('#menu').addEventListener('keydown', e => {
+  e.stopPropagation();
+  const bs = [...$('#menu').querySelectorAll('button')], i = bs.indexOf(document.activeElement);
+  const to = { ArrowDown: (i + 1) % bs.length, ArrowUp: (i - 1 + bs.length) % bs.length, Home: 0, End: bs.length - 1 }[e.key];
+  if (to !== undefined) { e.preventDefault(); bs[to].focus(); }
+  else if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); closeMenu(true); }
+});
+document.addEventListener('pointerdown', e => { if (menuItems && !e.target.closest('#menu')) closeMenu(); });
+addEventListener('resize', () => closeMenu());
+// scroll 事件會晚一拍才到，按鈕真的移動了才關選單
+$('#list').addEventListener('scroll', () => {
+  const a = menuItems && document.querySelector(`[data-k="${menuFrom}"]`);
+  if (a && Math.abs(a.getBoundingClientRect().top - menuTop) > 2) closeMenu();
+});
+
+/* ---------- 滑鼠 ---------- */
+document.addEventListener('click', e => {
+  if (e.target.closest('#menu, dialog, .proto, .rename')) return;
+  const btn = e.target.closest('[data-act]'), row = e.target.closest('[data-row]');
+  if (row && S.sel !== row.dataset.row) { S.sel = row.dataset.row; render(); }
+  if (btn) return actions[btn.dataset.act](find(btn.dataset.id), btn.dataset.id);
+  if (!e.target.closest('input') && !getSelection().toString()) $('#q').focus({ preventScroll: true });
+});
+// 按下時就重畫會讓 click 落空，所以選取在 click 才處理；雙擊整列等於接續
+document.addEventListener('dblclick', e => {
+  const row = e.target.closest('[data-row]');
+  if (row && !e.target.closest('button, input')) primary(row.dataset.row);
+});
+
+/* ---------- 鍵盤 ---------- */
+// 焦點平常就在搜尋框，所以注音等輸入法直接打字也能從第一個鍵開始組字
+$('#q').addEventListener('input', e => setQuery(e.target.value));
+document.addEventListener('keydown', e => {
+  if (e.isComposing || $('#dlg').open || e.target.closest?.('.proto')) return;
+  if (e.target.id === 'rename') {
+    if (e.key === 'Enter') { e.preventDefault(); endRename(true); }
+    if (e.key === 'Escape') { e.preventDefault(); endRename(false); }
+    return;
+  }
+  const q = $('#q');
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    const ord = order(); if (!ord.length) return;
+    const i = ord.indexOf(S.sel);
+    if (S.sel === null && S.q) return;
+    S.sel = ord[Math.max(0, Math.min(ord.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))];
+    q.focus({ preventScroll: true });
+    render({ scroll: true });
+  } else if (e.key === 'Enter') {
+    if (e.target.closest?.('button')) return;      // 焦點在按鈕上就按那顆按鈕
+    e.preventDefault();
+    if (!e.repeat && S.sel) primary(S.sel);
+  } else if (e.key === 'Escape') {
+    e.preventDefault();
+    if (S.q || q.value) actions.clear(); else { closeToast(); q.focus(); }
+  } else if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.altKey && !e.metaKey && e.target !== q) {
+    q.focus();                                     // 這個字會直接打進搜尋框
+  }
+});
+document.addEventListener('focusout', e => { if (e.target.id === 'rename' && S.renaming) endRename(true); });
+
+/* ---------- 加入資料夾 ---------- */
+function setMsg(err) {
+  $('#dlg-msg').textContent = err || '正式版會直接開啟 Windows 的選擇資料夾視窗。';
+  $('#dlg-msg').classList.toggle('err', !!err);
+}
+$('#dlg-cancel').onclick = () => $('#dlg').close();
+$('#dlg-path').oninput = () => setMsg();
+$('#dlg').addEventListener('close', () => $('#q').focus());
+$('#dlg-form').addEventListener('submit', e => {
+  e.preventDefault();
+  const path = $('#dlg-path').value.trim().replace(/^"|"$/g, '').replace(/\//g, '\\').replace(/\\+$/, '');
+  if (!/^([a-z]:\\|\\\\[^\\]+\\)[^<>:"|?*]+$/i.test(path)) return setMsg('請輸入完整的資料夾路徑，例如 D:\\Works\\MyProject');
+  let p = all().find(x => x.path.toLowerCase() === path.toLowerCase());
+  if (p && !p.hidden) return setMsg('這個資料夾已經在清單裡了');
+  const back = !!p;
+  if (p) p.hidden = false;
+  else all().push(p = P(path.slice(path.lastIndexOf('\\') + 1), path, null, '2026-12-17T13:30', '', { cli: 'claude' }));
+  $('#q').value = ''; S.q = ''; S.sel = p.id;
+  $('#dlg').close(); $('#q').focus(); render({ scroll: true });
+  note(back ? `${label(p)} 原本隱藏了，已回到清單` : `已加入 ${label(p)}`);
+});
+
+/* ---------- 原型專用 ---------- */
+document.querySelectorAll('.proto input').forEach(i => i.addEventListener('change', () => {
+  if (i.name === 'theme') document.documentElement.dataset.theme = i.value;
+  else { S.store = i.value; S.q = ''; $('#q').value = ''; S.sel = 'hero'; closeToast(); render(); }
+}));
+
+render();
+$('#q').focus();
+</script>
+</body>
+</html>
