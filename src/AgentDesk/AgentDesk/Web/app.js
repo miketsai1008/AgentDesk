@@ -9,12 +9,14 @@ const CLI = {
   antigravity: { name: 'Antigravity', resume: id => id ? `agy --conversation ${id}` : 'agy --continue',    canPick: false, fresh: 'agy' },  // 沒有 resume 選單的啟動參數
 };
 
+const THEMES = { system: '跟隨系統', light: '淺色', dark: '深色' };       // 鍵值與 C# 的 EmTheme 對應
+
 // projects 為 null 表示還在掃描；順序由 C# 排好，最近使用的在最前面。
 // 專案的 sessions 是每個用過的 CLI 最近的 session，第一個就是上次用的；cli = 目前選定要用的 CLI（預設等於 lastCli）
 // 手動加入、還沒用過 CLI 的專案，sessions 是空的，lastCli 是 null
 // mode：compact 精簡畫面、search 因打字而展開、full 完整清單
 // renaming：正在改名的專案 id
-const S = { projects: null, failedClis: [], q: '', sel: 'hero', mode: 'compact', renaming: null, showHidden: false, hotkey: null, isRecording: false };
+const S = { projects: null, failedClis: [], q: '', sel: 'hero', mode: 'compact', renaming: null, showHidden: false, hotkey: null, isRecording: false, theme: 'system' };
 const all = () => S.projects ?? [];
 const find = id => id === 'hero' ? heroProject() : all().find(p => p.id === id);
 
@@ -226,6 +228,7 @@ function render({ scroll = false } = {}) {
   const hiddenCount = all().filter(p => p.isHidden).length;
   $('#jump').hidden = S.mode !== 'full' || !hiddenCount;
   $('#jump').innerHTML = `已隱藏 ${hiddenCount} 個<kbd>End</kbd>`;
+  $('#theme').innerHTML = `外觀：${THEMES[S.theme]}${I.down}`;
   $('#hotkey').innerHTML = S.isRecording ? '請按新的快捷鍵…' : `叫出快捷鍵<kbd>${esc(S.hotkey?.name ?? '未設定')}</kbd>`;
   $('#clear').hidden = !S.q;
   const q = $('#q');
@@ -268,7 +271,7 @@ function note(text, isError = false, undo = null) {
 function closeToast() { clearTimeout(toastTimer); $('#toasts').innerHTML = ''; }
 
 /* ---------- 動作 ---------- */
-// 交給外殼開 Windows Terminal 新分頁；等它回覆 launched 之前不再送，避免連按開出兩個
+// 交給外殼開 Windows Terminal；等它回覆 launched 之前不再送，避免連按開出兩個
 let isLaunching = false;
 function launch(p, action, cli = p.cli) {
   if (p.isMissing) return note(`無法啟動：找不到 ${label(p)} 的資料夾`, true);
@@ -363,6 +366,9 @@ function recordKey(e) {
 }
 
 const actions = {
+  theme: () => openMenu($('#theme'), '', Object.keys(THEMES).map(k => ({
+    html: THEMES[k], checked: k === S.theme, run: () => chrome.webview.postMessage({ type: 'changeTheme', value: k }),
+  }))),
   hotkey: () => {
     S.isRecording = true;
     chrome.webview.postMessage({ type: 'recordHotkey', value: true });
@@ -426,7 +432,7 @@ function openMenu(anchor, heading, items, focusCli) {
   menuTop = a.top;
   m.style.left = Math.max(8, Math.min(a.left, innerWidth - r.width - 8)) + 'px';
   m.style.top = (a.bottom + 4 + r.height > innerHeight - 8 ? Math.max(8, a.top - r.height - 4) : a.bottom + 4) + 'px';
-  m.querySelectorAll('button')[focusCli ? Object.keys(CLI).indexOf(focusCli) : 0].focus();
+  m.querySelectorAll('button')[focusCli ? Object.keys(CLI).indexOf(focusCli) : Math.max(0, items.findIndex(it => it.checked))].focus();
 }
 function closeMenu(refocus) {
   if (!menuItems) return;
@@ -555,7 +561,7 @@ function updateProjects(projects, failedClis) {
 
 const onMessage = {
   projects: m => updateProjects(m.projects, m.failedClis),
-  settings: m => { for (const id of ['minimizeAfterLaunch', 'alwaysOnTop']) $('#' + id).checked = m[id]; S.hotkey = m.hotkey; render(); },
+  settings: m => { for (const id of ['minimizeAfterLaunch', 'openInNewWindow', 'alwaysOnTop']) $('#' + id).checked = m[id]; S.hotkey = m.hotkey; S.theme = m.theme; render(); },
   // 外殼選好資料夾之後的結果；清單已經先送來了
   folderAdded: m => {
     const p = all().find(x => x.path.toLowerCase() === m.path.toLowerCase());
@@ -568,7 +574,7 @@ const onMessage = {
   reset: () => { if (S.renaming) endRename(true); closeMenu(); S.showHidden = false; S.q = $('#q').value = ''; $('#list').scrollTop = 0; setMode('compact'); $('#q').focus(); },
   // 使用者直接拉高或最大化視窗
   expand: () => { sentExpanded = true; if (S.mode === 'compact') setMode('full'); },
-  launched: m => { isLaunching = false; m.error ? note(m.error, true) : note('已在 Windows Terminal 開新分頁'); },
+  launched: m => { isLaunching = false; m.error ? note(m.error, true) : note(`已在 Windows Terminal 開新${$('#openInNewWindow').checked ? '視窗' : '分頁'}`); },
   error: m => note(m.text, true),
 };
 chrome.webview.addEventListener('message', e => onMessage[e.data.type](e.data));

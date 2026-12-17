@@ -25,7 +25,9 @@
   <div class="list" id="list" role="grid" aria-label="專案清單" tabindex="-1"></div>
   <div class="options">
     <label><input type="checkbox" id="minimizeAfterLaunch">啟動後收到右下角</label>
+    <label title="勾選後每次啟動 CLI 都開新的終端機視窗；不勾就在原本的視窗開新分頁"><input type="checkbox" id="openInNewWindow">CLI 開新視窗</label>
     <label><input type="checkbox" id="alwaysOnTop">精簡畫面維持在最上層</label>
+    <button class="btn" data-act="theme" data-k="theme" id="theme" aria-haspopup="menu" title="選擇淺色或深色"></button>
     <button class="btn" data-act="hotkey" data-k="hotkey" id="hotkey" title="在任何程式裡按這組鍵叫出或收起 AgentDesk；點一下可以更改"></button>
     <button class="btn" data-act="bottom" data-k="bottom" id="jump" title="跳到清單最下面，找回隱藏的專案" hidden></button>
   </div>

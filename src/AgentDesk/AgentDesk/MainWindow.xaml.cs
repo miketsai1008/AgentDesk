@@ -256,9 +256,20 @@ namespace AgentDesk
                 WebMain.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(message, _jsonOptions));
         }
 
+        // 網頁用 prefers-color-scheme 判斷深淺，改這裡就會整個跟著換，標題列也會一起更新
+        private void ApplyTheme()
+        {
+            WebMain.CoreWebView2.Profile.PreferredColorScheme = _settings.Theme switch
+            {
+                EmTheme.Light => CoreWebView2PreferredColorScheme.Light,
+                EmTheme.Dark => CoreWebView2PreferredColorScheme.Dark,
+                _ => CoreWebView2PreferredColorScheme.Auto,
+            };
+        }
+
         private void PostSettings()
         {
-            PostToWeb(new { Type = "settings", _settings.MinimizeAfterLaunch, _settings.AlwaysOnTop, _settings.Hotkey });
+            PostToWeb(new { Type = "settings", _settings.MinimizeAfterLaunch, _settings.OpenInNewWindow, _settings.AlwaysOnTop, _settings.Hotkey, _settings.Theme });
         }
 
         private async Task ScanAsync()
@@ -359,7 +370,7 @@ namespace AgentDesk
             try
             {
                 AllowSetForegroundWindow(AnyProcess);       // 讓終端機可以跳到最前面
-                await CliLauncher.LaunchAsync(request.Cli, request.Action, request.Path, request.SessionId);
+                await CliLauncher.LaunchAsync(request.Cli, request.Action, request.Path, request.SessionId, _settings.OpenInNewWindow);
             }
             catch (Exception ex)
             {
@@ -432,6 +443,7 @@ namespace AgentDesk
                 core.Settings.AreDefaultContextMenusEnabled = false;
                 core.Settings.IsStatusBarEnabled = false;
                 core.Settings.IsZoomControlEnabled = false;     // 縮放後網頁回報的高度會跟視窗對不上
+                ApplyTheme();
                 core.SetVirtualHostNameToFolderMapping(
                     WebHost, Path.Combine(AppContext.BaseDirectory, "Web"), CoreWebView2HostResourceAccessKind.Deny);
                 core.WebMessageReceived += WebMain_WebMessageReceived;
@@ -523,10 +535,22 @@ namespace AgentDesk
                         SaveSettings();
                         break;
 
+                    case "openInNewWindow":
+                        _settings.OpenInNewWindow = doc.RootElement.GetProperty("value").GetBoolean();
+                        SaveSettings();
+                        break;
+
                     case "alwaysOnTop":
                         _settings.AlwaysOnTop = doc.RootElement.GetProperty("value").GetBoolean();
                         UpdateTopmost();
                         SaveSettings();
+                        break;
+
+                    case "changeTheme":
+                        _settings.Theme = doc.RootElement.GetProperty("value").Deserialize<EmTheme>(_jsonOptions);
+                        ApplyTheme();
+                        SaveSettings();
+                        PostSettings();
                         break;
 
                     case "hide":

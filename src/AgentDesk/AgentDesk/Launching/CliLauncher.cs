@@ -55,7 +55,7 @@ namespace AgentDesk.Launching
         #endregion
 
         #region Member Function : Launch
-        public static async Task LaunchAsync(EmCli cli, EmLaunchAction action, string path, string? sessionId)
+        public static async Task LaunchAsync(EmCli cli, EmLaunchAction action, string path, string? sessionId, bool isNewWindow)
         {
             if (!Directory.Exists(path))
                 throw new DirectoryNotFoundException($"找不到資料夾 {path}");
@@ -66,7 +66,7 @@ namespace AgentDesk.Launching
             string shell = FindOnPath("pwsh") != null ? "pwsh.exe" : "powershell.exe";
 
             ProcessStartInfo info = new ProcessStartInfo(wtPath) { UseShellExecute = false };
-            foreach (string arg in BuildTerminalArguments(shell, BuildScript(cli, cliPath, path, BuildCliArguments(cli, action, sessionId))))
+            foreach (string arg in BuildTerminalArguments(shell, BuildScript(cli, cliPath, path, BuildCliArguments(cli, action, sessionId)), isNewWindow))
                 info.ArgumentList.Add(arg);
 
             // wt 把工作交給終端機視窗後就會結束，通常不到一秒
@@ -123,12 +123,13 @@ namespace AgentDesk.Launching
         /// 整段指令編成 Base64：wt 會把分號當成命令分隔，PowerShell 與命令列又各有一套引號規則，
         /// 編碼後路徑裡有什麼字元都不受影響。-NoExit 讓分頁在 CLI 結束後留著。
         /// </summary>
-        public static string[] BuildTerminalArguments(string shell, string script)
+        public static string[] BuildTerminalArguments(string shell, string script, bool isNewWindow = false)
         {
             return new[]
             {
                 // 設定檔要跟實際執行的 shell 一致，分頁的名稱與圖示才不會誤導
-                "-w", "0", "new-tab", "-p", shell == "pwsh.exe" ? PowerShellProfile : WindowsPowerShellProfile,
+                // -w 0 是最近用過的視窗（沒有才開新的），-1 是一律開新視窗
+                "-w", isNewWindow ? "-1" : "0", "new-tab", "-p", shell == "pwsh.exe" ? PowerShellProfile : WindowsPowerShellProfile,
                 shell, "-NoLogo", "-NoExit", "-ExecutionPolicy", "RemoteSigned",
                 "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(script)),
             };

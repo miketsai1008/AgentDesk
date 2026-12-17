@@ -96,6 +96,15 @@ namespace AgentDesk.Tests
             Assert.Equal(new[] { "-p", profile, shell }, arguments.Skip(3).Take(3));
         }
 
+        // 分頁或視窗是使用者選的；-w 的值給錯，wt 會開到別的地方而不會報錯
+        [Theory]
+        [InlineData(false, "0")]
+        [InlineData(true, "-1")]
+        public void TerminalArguments_OpenTabOrWindowAsChosen(bool isNewWindow, string target)
+        {
+            Assert.Equal(new[] { "-w", target, "new-tab" }, CliLauncher.BuildTerminalArguments("pwsh.exe", "x", isNewWindow).Take(3));
+        }
+
         // PATH 前面的優先，跟在終端機直接打指令時開到的是同一個；相對路徑不算，免得執行到目前目錄裡的檔案
         [Fact]
         public void FindOnPath_FollowsPathOrder()
