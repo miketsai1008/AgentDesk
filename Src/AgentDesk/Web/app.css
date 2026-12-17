@@ -1,0 +1,221 @@
+/* 設計原則：
+   1. 畫面上唯一的彩色就是 CLI 的代表色，其他一律墨色與灰階。
+   2. 同一時間只有一顆實心按鈕，它就是按 Enter 會發生的事。
+   3. 「接續上次」長得像即將打開的終端機分頁。 */
+:root {
+  color-scheme: light dark;
+  --bg:      light-dark(#E9EDF1, #23282F);
+  --raised:  light-dark(#FBFCFD, #2F363F);
+  --hover:   light-dark(#DFE5EB, #2A3038);
+  --ink:     light-dark(#17202B, #EEF2F6);
+  --muted:   light-dark(#4C5967, #ABB6C2);
+  --line:    light-dark(#C3CCD5, #454F5A);
+  --claude:  light-dark(#9A4300, #FFB27A);
+  --codex:   light-dark(#006653, #62D6B8);
+  --antigravity: light-dark(#6238B8, #C0AAFF);
+  --term:    light-dark(#1A2430, #14191F);
+  --term-strip: light-dark(#2B3846, #1C232B);
+  --ui: "Segoe UI", "Microsoft JhengHei UI", "Microsoft JhengHei", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, "Microsoft JhengHei UI", monospace;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: flex; flex-direction: column;
+  background: var(--bg); color: var(--ink);
+  font: 14px/1.45 var(--ui);
+  user-select: none;
+}
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+svg { display: block; flex: none; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+.cli-claude { --cli: var(--claude); }
+.cli-codex  { --cli: var(--codex); }
+.cli-antigravity { --cli: var(--antigravity); }
+
+.app {
+  flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none;   /* 展開的瞬間視窗還很矮，捲軸會閃一下 */
+  display: flex; flex-direction: column;
+  padding: 16px 20px 0;
+}
+
+/* ---- 按鈕 ---- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  height: 30px; padding: 0 10px; white-space: nowrap;
+  background: transparent; border: 1px solid transparent; border-radius: 5px;
+}
+.btn:hover { background: color-mix(in srgb, var(--ink) 11%, transparent); }
+.btn.outline { border-color: color-mix(in srgb, var(--ink) 34%, transparent); }
+.btn.solid { background: var(--ink); color: var(--bg); border-color: var(--ink); font-weight: 600; }
+.btn.solid:hover { background: color-mix(in srgb, var(--ink) 86%, var(--bg)); }
+
+/* CLI 標籤：縮小版的終端機分頁 */
+.cli {
+  display: inline-flex; align-items: center; gap: 5px;
+  height: 26px; padding: 0 8px; white-space: nowrap;
+  border: 0; border-top: 3px solid var(--cli); border-radius: 4px 4px 0 0;
+  background: color-mix(in srgb, var(--cli) 13%, transparent);
+  color: var(--cli); font-size: 13px; font-weight: 600;
+}
+button.cli:hover { background: color-mix(in srgb, var(--cli) 24%, transparent); }
+
+/* ---- 接續上次 ---- */
+.term { color-scheme: dark; background: var(--term); color: var(--ink); }
+.hero-wrap { flex: none; margin: 2px; border-radius: 8px; box-shadow: 0 0 0 1px light-dark(transparent, #39434E); }
+.hero { border-radius: 8px; }
+/* 外框畫在外層：內層固定深色，墨色在那裡會變成淺的 */
+.hero-wrap:has(.sel) { outline: 2px solid var(--ink); outline-offset: 2px; }
+.strip {
+  display: flex; align-items: flex-end; gap: 12px;
+  height: 40px; padding: 0 16px 0 12px;
+  background: var(--term-strip); border-radius: 8px 8px 0 0;
+}
+.strip .cli { height: 33px; padding: 0 12px; background: var(--term); border-radius: 6px 6px 0 0; font-size: 14px; }
+.strip .cli:hover { background: color-mix(in srgb, var(--cli) 18%, var(--term)); }
+.strip h1 { margin: 0; font-size: 14px; font-weight: 600; line-height: 33px; }
+.strip time { margin-left: auto; line-height: 33px; color: var(--muted); }
+.hero-body { display: flex; align-items: center; gap: 20px; padding: 14px 16px 12px 20px; }
+.hero-id { flex: 1; min-width: 0; }
+.hero-name { font-size: 25px; font-weight: 600; line-height: 1.25; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.hero-session { margin-top: 2px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hero-session b { color: var(--ink); font-weight: 400; }
+.hero-act { display: flex; align-items: center; gap: 4px; }
+.hero-act .go { height: 42px; padding: 0 16px; margin-right: 4px; font-size: 16px; gap: 10px; }
+kbd {
+  font: 12px/18px var(--ui); padding: 0 6px; border-radius: 3px;
+  border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+}
+.prompt {
+  display: flex; padding: 0 20px 13px; font: 13px/1.5 var(--mono);
+  white-space: nowrap; color: var(--muted);
+}
+.prompt .cmd { flex: none; color: var(--ink); padding-left: 1ch; }
+
+/* 路徑：前段可省略，最後一段盡量完整 */
+.path { display: flex; min-width: 0; white-space: pre; }
+.path .head { flex: 0 1 auto; min-width: 3ch; overflow: hidden; text-overflow: ellipsis; }
+.path .tail { flex: none; max-width: calc(100% - 5ch); overflow: hidden; text-overflow: ellipsis; }
+
+/* ---- 搜尋列 ---- */
+.tools { flex: none; display: flex; align-items: center; gap: 12px; padding: 14px 2px 6px; }
+.search { position: relative; flex: 1; max-width: 400px; min-width: 160px; }
+.search svg { position: absolute; left: 10px; top: 9px; color: var(--muted); pointer-events: none; }
+.search input {
+  width: 100%; height: 34px; padding: 0 58px 0 34px;
+  background: var(--raised); border: 1px solid var(--line); border-radius: 6px;
+  user-select: text;
+}
+.search input::placeholder { color: var(--muted); opacity: 1; }
+.search input:focus { outline: none; border-color: var(--ink); }
+.search .btn { position: absolute; right: 3px; top: 3px; height: 28px; padding: 0 8px; color: var(--muted); font-size: 13px; }
+.keys { color: var(--muted); font-size: 12.5px; white-space: nowrap; display: flex; gap: 12px; }
+.keys kbd { margin-right: 4px; }
+
+.toggle { margin-left: auto; color: var(--muted); }
+.toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+
+/* ---- 精簡畫面 ----
+   compact：只有搜尋框與「接續上次」一行，視窗高度跟著內容走
+   search ：因打字而展開，搜尋框留在原位，下面是結果
+   full   ：完整清單 */
+[data-mode="compact"] .app { flex: none; overflow: visible; padding-bottom: 12px; }
+body[data-mode="compact"] .list { display: none; }
+[data-mode="compact"] .tools, [data-mode="search"] .tools { padding-top: 0; }
+[data-mode="compact"] .search, [data-mode="search"] .search { max-width: none; }
+[data-mode="compact"] .keys, [data-mode="search"] .keys { display: none; }
+.last { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 2px 0 10px; white-space: nowrap; color: var(--muted); }
+.last > * { flex: none; }
+.last b { flex: 0 1 auto; min-width: 5ch; overflow: hidden; text-overflow: ellipsis; color: var(--ink); font-size: 15px; font-weight: 600; }
+.last .title { flex: 1 1 0; min-width: 0; }
+.last .msg { flex: 1; white-space: normal; }
+
+/* 某個 CLI 的記錄整個讀不到 */
+.alert {
+  flex: none; display: flex; align-items: center; gap: 8px; margin: 6px 2px; padding: 8px 12px;
+  background: var(--raised); border: 1px solid var(--ink); border-radius: 6px; user-select: text;
+}
+
+/* ---- 清單 ---- */
+.list { flex: 1 0 200px; min-height: 0; height: 0; overflow-y: auto; padding: 0 2px 20px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.list.empty { display: flex; }
+.list h2 { margin: 0; padding: 12px 10px 5px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.row {
+  display: grid; align-items: center; column-gap: 14px;
+  grid-template: "cli id sess act" auto / 108px minmax(0, 1fr) minmax(0, 156px) auto;
+  padding: 6px 4px 6px 10px; border-radius: 6px;
+  scroll-margin: 40px 0 12px;
+}
+.row:hover { background: var(--hover); }
+.row.sel { background: var(--raised); box-shadow: inset 0 0 0 2px var(--ink); }
+.c-cli { grid-area: cli; } .c-id { grid-area: id; min-width: 0; } .c-sess { grid-area: sess; min-width: 0; } .c-act { grid-area: act; }
+.name { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 15px; white-space: nowrap; }
+.name b { font-weight: 600; flex: 0 1 auto; min-width: 5ch; overflow: hidden; text-overflow: ellipsis; }
+.name .wt { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 0 1 auto; }
+.name .wt span { overflow: hidden; text-overflow: ellipsis; }
+.name .wt svg { color: var(--muted); }
+.c-id:has(.wt) b { flex-shrink: 0; max-width: 55%; }
+.sub { font-size: 12.5px; color: var(--muted); }
+.title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.title.none { color: var(--muted); }
+.c-act { display: grid; grid-template-columns: 54px 80px 64px; gap: 2px; align-items: center; }
+.c-act .go { grid-column: 1; padding: 0 6px; } .c-act .pick { grid-column: 2; padding: 0 6px; } .c-act .new { grid-column: 3; padding: 0 6px; }
+.row.gone .name b { font-weight: 400; color: var(--muted); text-decoration: line-through; }
+.row.gone .title { display: flex; align-items: center; gap: 5px; }
+.gone .cli { border-top-style: dashed; background: none; color: var(--muted); }
+
+.blank { padding: 36px 10px; max-width: 34em; user-select: text; }
+.blank strong { display: block; font-size: 17px; font-weight: 600; margin-bottom: 4px; overflow-wrap: anywhere; }
+.blank p { margin: 0 0 16px; color: var(--muted); }
+.blank.first { margin: auto; padding-bottom: 80px; }
+.blank.first strong { font-size: 25px; margin-bottom: 8px; }
+.blank.first .cli { margin-right: 6px; }
+.blank.first .tabs { margin-bottom: 22px; border-bottom: 1px solid var(--line); }
+
+/* ---- 選單、提示 ---- */
+.menu {
+  position: fixed; z-index: 20; min-width: 216px; padding: 4px;
+  background: var(--raised); border: 1px solid var(--line); border-radius: 7px;
+  box-shadow: 0 8px 24px rgb(10 20 30 / .28);
+}
+.menu p { margin: 0; padding: 6px 10px 4px; font-size: 12.5px; color: var(--muted); }
+.menu button {
+  display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; padding: 0 10px;
+  background: none; border: 0; border-radius: 4px; text-align: left; white-space: nowrap;
+}
+.menu button:hover, .menu button:focus { background: color-mix(in srgb, var(--ink) 11%, transparent); }
+.menu button:focus-visible { outline-offset: -2px; }
+.menu .swatch { width: 14px; height: 10px; border-radius: 3px 3px 0 0; background: var(--cli); }
+.menu .note { margin-left: auto; padding-left: 16px; font-size: 12.5px; color: var(--muted); }
+.menu .note.code { font-family: var(--mono); }
+
+.toast {
+  /* 佔自己的高度、把清單往上讓，不蓋住任何一列 */
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  min-height: 42px; margin: 8px 22px 12px; padding: 6px 8px 6px 16px;
+  border-radius: 8px; box-shadow: 0 0 0 1px light-dark(transparent, #4A5663);
+  animation: rise .16s ease-out;
+}
+@keyframes rise { from { transform: translateY(8px); } }
+
+@media (max-width: 800px) {
+  .app { padding-inline: 14px; }
+  .toast { margin-inline: 16px; }
+  .keys { display: none; }
+  .row {
+    grid-template: "cli id id" auto "cli sess act" auto / 108px minmax(0, 1fr) auto;
+    padding-block: 8px; row-gap: 2px;
+  }
+  .c-sess { display: flex; align-items: baseline; gap: 10px; }
+  .c-sess .sub { flex: none; }
+  .gone .c-act { display: none; }   /* 沒有按鈕，把位置讓給「找不到資料夾」 */
+}
+@media (max-width: 560px) {
+  .hero-body { flex-wrap: wrap; row-gap: 10px; }
+  .hero-id { flex-basis: 100%; }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

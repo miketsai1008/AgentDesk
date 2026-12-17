@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentDesk</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body data-mode="compact">
+<main class="app" id="app">
+  <div class="hero-wrap" id="hero" hidden></div>
+  <div class="tools" id="tools">
+    <div class="search">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3.5 3.5"/></svg>
+      <input id="q" type="text" placeholder="搜尋專案名稱或路徑" aria-label="搜尋專案名稱或路徑" autocomplete="off" spellcheck="false"
+             role="combobox" aria-expanded="true" aria-controls="list">
+      <button class="btn" data-act="clear" id="clear" hidden tabindex="-1">清除</button>
+    </div>
+    <div class="keys" aria-hidden="true"><span><kbd>↑</kbd><kbd>↓</kbd>移動</span><span><kbd>Enter</kbd>接續</span><span><kbd>Esc</kbd>清除搜尋／縮回</span></div>
+    <button class="btn toggle" data-act="toggle" data-k="toggle" id="toggle"></button>
+  </div>
+  <div class="last" id="last"></div>
+  <p class="alert" id="alert" role="alert" hidden></p>
+  <div class="list" id="list" role="grid" aria-label="專案清單" tabindex="-1"></div>
+</main>
+
+<div id="toasts" role="status" aria-live="polite"></div>
+
+<div class="menu" id="menu" role="menu" hidden></div>
+
+<script src="app.js"></script>
+</body>
+</html>
