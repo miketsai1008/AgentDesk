@@ -1,0 +1,2 @@
+# sh 不接受 CRLF，換行被轉掉的話 hook 會無法執行
+.githooks/* text eol=lf

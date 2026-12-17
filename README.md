@@ -6,7 +6,7 @@
 
 ## 功能特色
 
-以下是第一版的目標。手動加入資料夾、釘選、隱藏、更改顯示名稱與開機自動跳出尚未實作，其餘已完成：
+以下是第一版的目標。手動加入資料夾、釘選、隱藏與更改顯示名稱尚未實作，其餘已完成：
 
 - **精簡畫面**：平常只有搜尋框和「接續上次」一行；打字就展開搜尋結果，按 ↓ 展開完整清單，按 Esc 縮回
 - **接續上次**：最近用過的專案放在最上面，按 Enter 直接接續
@@ -46,3 +46,17 @@ dotnet run --project src/AgentDesk/AgentDesk -c Release
 ```
 
 用瀏覽器開啟 `prototype/index.html`，可以操作畫面原型。原型使用範例資料，只會顯示將執行的指令，不會真的啟動 CLI。
+
+## 發佈
+
+平常使用的是 repo 同層的 `AgentDesk_PROD`，跟開發中的版本分開。打上 `v1.2.3` 格式的 tag，就會自動編譯該版本並更新過去；PROD 版正在執行的話會自動重開：
+
+```powershell
+git tag -a v0.2.0 -m "這一版的說明"
+```
+
+- 每個 clone 要先啟用一次：`git config core.hooksPath .githooks`（需要 PowerShell 7）
+- 編譯的是 tag 的內容，修改要先 commit 才會包含進去
+- 更新失敗時 tag 仍會留著，修正後執行 `pwsh tools/Publish-Prod.ps1 -Tag v0.2.0`；要退回舊版也是用這個指令
+- `AgentDesk_PROD` 每次都會整個同步，不要把自己的檔案放在裡面；使用者設定存在 `%LOCALAPPDATA%\MCW\AgentDesk`，不受影響
+- 開機自動執行靠「啟動」資料夾（`shell:startup`）裡指向 PROD 版的捷徑，不想用時刪掉捷徑即可

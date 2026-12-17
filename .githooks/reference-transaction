@@ -1,0 +1,34 @@
+#!/bin/sh
+# 建立 v* tag 後，把該版本更新到 AgentDesk_PROD。git 沒有 post-tag hook，所以從 ref 的異動判斷。
+# 啟用方式（每個 clone 做一次）：git config core.hooksPath .githooks
+#
+# git gc 整理既有的 tag 時也會觸發這個 hook，只看 committed 會把舊版本重新發佈。
+# 所以在 prepared（尚未寫入）時先記下真正有變動的 tag，committed 時只發佈記下的那些。
+pending="$(git rev-parse --git-dir)/agentdesk-new-tags"
+
+case "$1" in
+    prepared)
+        while read -r old new ref; do
+            case "$ref" in
+                refs/tags/v*) ;;
+                *) continue ;;
+            esac
+            case "$new" in
+                *[!0]*) ;;
+                *) continue ;;      # 全部是 0 表示刪除 tag
+            esac
+            [ "$(git rev-parse -q --verify "$ref")" = "$new" ] || echo "$ref" >> "$pending"
+        done
+        ;;
+    committed)
+        while read -r old new ref; do
+            grep -qxF "$ref" "$pending" 2> /dev/null || continue
+            rm -f "$pending"
+            pwsh -NoProfile -ExecutionPolicy Bypass -File tools/Publish-Prod.ps1 -Tag "${ref#refs/tags/}" < /dev/null
+        done
+        ;;
+    aborted)
+        rm -f "$pending"
+        ;;
+esac
+exit 0
