@@ -27,6 +27,7 @@ namespace AgentDesk.Launching
 
         // Windows Terminal 內建設定檔，每台機器的 GUID 都相同。一定要指定：不指定時 wt 會拿指令開頭去比對使用者的設定檔，
         // 對到「以系統管理員身分執行」的那個，CLI 就會在跳過權限確認的同時拿到系統管理員權限
+        private const string PowerShellProfile = "{574e775e-4f2a-5b96-ac1e-a2962a402336}";           // PowerShell 7
         private const string WindowsPowerShellProfile = "{61c54bbd-c2c6-5271-96e7-009a87ff44bf}";
 
         // 跟 PowerShell 找指令的順序一致；npm 裝的 CLI 用 .ps1，按 Ctrl+C 離開時才不會多問「終止批次工作」
@@ -126,7 +127,8 @@ namespace AgentDesk.Launching
         {
             return new[]
             {
-                "-w", "0", "new-tab", "-p", WindowsPowerShellProfile,
+                // 設定檔要跟實際執行的 shell 一致，分頁的名稱與圖示才不會誤導
+                "-w", "0", "new-tab", "-p", shell == "pwsh.exe" ? PowerShellProfile : WindowsPowerShellProfile,
                 shell, "-NoLogo", "-NoExit", "-ExecutionPolicy", "RemoteSigned",
                 "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(script)),
             };

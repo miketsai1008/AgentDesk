@@ -84,13 +84,16 @@ namespace AgentDesk.Tests
             Assert.Contains("-NoExit", arguments);      // 分頁要留著才看得到錯誤
         }
 
-        // 沒指定設定檔時，wt 會拿指令開頭比對使用者的設定檔，可能對到「以系統管理員身分執行」的那個
-        [Fact]
-        public void TerminalArguments_PinProfileBeforeShell()
+        // 沒指定設定檔時，wt 會拿指令開頭比對使用者的設定檔，可能對到「以系統管理員身分執行」的那個；
+        // 設定檔和 shell 不一致時，分頁會標成另一種 PowerShell，讓人誤會 CLI 是用什麼開的
+        [Theory]
+        [InlineData("pwsh.exe", "{574e775e-4f2a-5b96-ac1e-a2962a402336}")]
+        [InlineData("powershell.exe", "{61c54bbd-c2c6-5271-96e7-009a87ff44bf}")]
+        public void TerminalArguments_PinProfileMatchingShell(string shell, string profile)
         {
-            string[] arguments = CliLauncher.BuildTerminalArguments("pwsh.exe", "x");
+            string[] arguments = CliLauncher.BuildTerminalArguments(shell, "x");
 
-            Assert.Equal(new[] { "-p", "{61c54bbd-c2c6-5271-96e7-009a87ff44bf}", "pwsh.exe" }, arguments.Skip(3).Take(3));
+            Assert.Equal(new[] { "-p", profile, shell }, arguments.Skip(3).Take(3));
         }
 
         // PATH 前面的優先，跟在終端機直接打指令時開到的是同一個；相對路徑不算，免得執行到目前目錄裡的檔案
