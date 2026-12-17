@@ -187,7 +187,7 @@ body[data-mode="compact"] .list, [data-mode="compact"] .options { display: none;
 .fold { margin: 10px 0 2px; color: var(--muted); font-size: 13px; }
 .fold[aria-expanded="false"] svg { transform: rotate(-90deg); }
 
-.options { flex: none; display: flex; font-size: 13px; color: var(--muted); }
+.options { flex: none; display: flex; flex-wrap: wrap; white-space: nowrap; font-size: 13px; color: var(--muted); }
 .options label { display: flex; align-items: center; gap: 6px; padding: 8px 12px 10px; cursor: pointer; }
 .options .btn { margin-top: 2px; }
 #jump { margin-left: auto; }
@@ -242,5 +242,7 @@ body[data-mode="compact"] .list, [data-mode="compact"] .options { display: none;
 @media (max-width: 560px) {
   .hero-body { flex-wrap: wrap; row-gap: 10px; }
   .hero-id { flex-basis: 100%; }
+  .prompt .path { display: none; }      /* 和指令擠在一起會疊字 */
+  .row { grid-template: "cli id" auto "cli sess" auto "cli act" auto / 108px minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
