@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -11,6 +13,7 @@ using System.Windows.Media;
 using AgentDesk.Launching;
 using AgentDesk.Scanning;
 using Microsoft.Web.WebView2.Core;
+using Microsoft.Win32;
 
 namespace AgentDesk
 {
@@ -34,10 +37,14 @@ namespace AgentDesk
         };
 
         private readonly AppSettings _settings = AppSettings.Load();
+        private readonly ProjectStore _projects = new ProjectStore(Path.Combine(AppLog.AppDataDir, "projects.json"));
 
         private ScanResult? _scanResult;
+        private HashSet<string> _missingPaths = new HashSet<string>();      // 手動加入、但資料夾已經不在的
         private bool _isScanning;
         private bool _isWebReady;
+        private bool _isPickingFolder;
+        private string? _hotkeyWarning;     // 網頁準備好之後才能顯示
 
         private bool _isExpanded;
         private bool _isDragging;       // 使用者正在拖曳視窗或邊框
@@ -77,6 +84,42 @@ namespace AgentDesk
             WindowState = WindowState.Normal;
             Hide();
             PostToWeb(new { Type = "reset" });      // 趁看不見時先縮回，叫出來才不會閃一下
+        }
+        #endregion
+
+        #region Member Function : Hotkey
+        private bool RegisterHotkey(HotkeySetting? hotkey)
+        {
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            UnregisterHotKey(hwnd, HotkeyId);
+            return hotkey == null || RegisterHotKey(hwnd, HotkeyId, hotkey.Modifiers | ModNoRepeat, hotkey.Key);
+        }
+
+        private void ChangeHotkey(HotkeySetting? hotkey)
+        {
+            if (RegisterHotkey(hotkey))
+            {
+                _settings.Hotkey = hotkey;
+                SaveSettings();
+            }
+            else
+            {
+                RegisterHotkey(_settings.Hotkey);
+                PostToWeb(new { Type = "error", Text = $"{hotkey!.Name} 已經被其他程式占用，沒有更改" });
+            }
+            PostSettings();
+        }
+
+        // 已經在最前面就收起來，其他情況（收在系統匣、被別的視窗蓋住）都叫到最前面
+        private void ToggleByHotkey()
+        {
+            if (_isPickingFolder)
+                return;     // 選資料夾的視窗還開著，主視窗不能操作
+
+            if (IsVisible && GetForegroundWindow() == new WindowInteropHelper(this).Handle)
+                HideToTray();
+            else
+                ShowFromTray();
         }
         #endregion
 
@@ -204,6 +247,11 @@ namespace AgentDesk
                 _isDragging = false;
                 CollapseIfTooShort();       // 拖曳途中不縮回，放開才決定
             }
+            else if (msg == WmHotkey)
+            {
+                handled = true;
+                ToggleByHotkey();
+            }
             return IntPtr.Zero;
         }
         #endregion
@@ -215,6 +263,11 @@ namespace AgentDesk
                 WebMain.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(message, _jsonOptions));
         }
 
+        private void PostSettings()
+        {
+            PostToWeb(new { Type = "settings", _settings.MinimizeAfterLaunch, _settings.AlwaysOnTop, _settings.Hotkey });
+        }
+
         private async Task ScanAsync()
         {
             if (_isScanning)
@@ -223,7 +276,11 @@ namespace AgentDesk
             _isScanning = true;
             try
             {
-                _scanResult = await Task.Run(ProjectScanner.Scan);
+                // 網路磁碟斷線時檢查資料夾會卡好幾秒，所以也放在背景
+                string[] addedPaths = _projects.GetAddedPaths();
+                (_scanResult, _missingPaths) = await Task.Run(() => (
+                    ProjectScanner.Scan(),
+                    addedPaths.Where(path => !Directory.Exists(path)).ToHashSet(StringComparer.OrdinalIgnoreCase)));
                 PostProjects();
             }
             catch (Exception ex)
@@ -237,10 +294,70 @@ namespace AgentDesk
             }
         }
 
+        // 使用者的設定到這裡才套用：掃描途中按的釘選，不會被掃描開始時的舊資料蓋回去
         private void PostProjects()
         {
-            if (_scanResult != null)
-                PostToWeb(new { Type = "projects", _scanResult.Projects, _scanResult.FailedClis });
+            if (_scanResult == null || !_isWebReady)
+                return;
+
+            PostToWeb(new { Type = "projects", Projects = _projects.Apply(_scanResult.Projects, _missingPaths), _scanResult.FailedClis });
+            if (_projects.TakeWarning() is string warning)
+                PostToWeb(new { Type = "error", Text = warning });
+        }
+
+        /// <summary>變更專案設定並存檔。change 可以回傳要接著送給網頁的訊息。</summary>
+        private void ChangeProjects(Func<object?> change)
+        {
+            object? reply = null;
+            string? error = null;
+            try
+            {
+                reply = change();
+                _projects.Save();
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("專案設定儲存失敗", ex);
+                error = $"專案設定沒有存起來：{ex.Message}";
+            }
+
+            PostProjects();     // 失敗也要送，畫面才會回到實際的狀態
+            if (reply != null)
+                PostToWeb(reply);
+            if (error != null)
+                PostToWeb(new { Type = "error", Text = error });
+        }
+
+        private void AddFolder()
+        {
+            if (_isPickingFolder || _scanResult == null)
+                return;     // 連按兩下會送來兩次，不要開出兩個視窗
+
+            _isPickingFolder = true;
+            try
+            {
+                OpenFolderDialog dialog = new OpenFolderDialog { Title = "選擇要加入的專案資料夾" };
+                bool isPicked = dialog.ShowDialog(this) == true;
+                WebMain.Focus();
+                if (!isPicked)
+                    return;
+
+                ChangeProjects(() =>
+                {
+                    EmAddResult result = _projects.Add(dialog.FolderName, _scanResult.Projects, DateTimeOffset.Now);
+                    return new { Type = "folderAdded", Path = ProjectMerger.NormalizePath(dialog.FolderName), Result = result };
+                });
+                _ = ScanAsync();        // 原本標示找不到、後來重新建立的資料夾，要更新狀態
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("加入資料夾失敗", ex);
+                PostToWeb(new { Type = "error", Text = $"無法加入資料夾：{ex.Message}" });
+            }
+            finally
+            {
+                _isPickingFolder = false;
+            }
         }
 
         private async Task LaunchAsync(JsonElement message)
@@ -292,6 +409,9 @@ namespace AgentDesk
         }
 
         private record LaunchMessage(EmCli Cli, EmLaunchAction Action, string Path, string? SessionId);
+
+        /// <summary>網頁只送有改的項目，沒送的是 null。</summary>
+        private record ProjectMessage(string Path, bool? IsPinned, bool? IsHidden, string? Alias);
         #endregion
 
         #region Event Function : UI
@@ -299,6 +419,8 @@ namespace AgentDesk
         {
             HideCaptionIcon();
             HwndSource.FromHwnd(new WindowInteropHelper(this).Handle).AddHook(WndProc);
+            if (!RegisterHotkey(_settings.Hotkey))
+                _hotkeyWarning = $"叫出視窗的快捷鍵 {_settings.Hotkey!.Name} 被其他程式占用，目前不能用。可以在展開後的畫面下方換一組";
 
             // 以展開後的高度置中，展開時才不必移動視窗
             NativeRect work = GetWorkArea();
@@ -370,8 +492,11 @@ namespace AgentDesk
                         // 鍵盤焦點要進到網頁，開啟後才能直接打字搜尋或按 Enter
                         WebMain.Focus();
                         _isWebReady = true;
-                        PostToWeb(new { Type = "settings", _settings.MinimizeAfterLaunch, _settings.AlwaysOnTop });
+                        PostSettings();
                         PostProjects();
+                        if (_hotkeyWarning != null)
+                            PostToWeb(new { Type = "error", Text = _hotkeyWarning });
+                        _hotkeyWarning = null;
                         break;
 
                     case "theme":
@@ -387,6 +512,20 @@ namespace AgentDesk
                         OpenFolder(doc.RootElement.GetProperty("path").GetString()!);
                         break;
 
+                    case "changeProject":
+                        ProjectMessage m = doc.RootElement.Deserialize<ProjectMessage>(_jsonOptions)!;
+                        ChangeProjects(() =>
+                        {
+                            _projects.Update(m.Path, m.IsPinned, m.IsHidden, m.Alias);
+                            return null;
+                        });
+                        break;
+
+                    case "addFolder":
+                        // WebView2 的事件處理中不能開對話框（會擋住它後續的事件），所以等這個事件結束再開
+                        _ = Dispatcher.BeginInvoke(AddFolder);
+                        break;
+
                     case "minimizeAfterLaunch":
                         _settings.MinimizeAfterLaunch = doc.RootElement.GetProperty("value").GetBoolean();
                         SaveSettings();
@@ -396,6 +535,19 @@ namespace AgentDesk
                         _settings.AlwaysOnTop = doc.RootElement.GetProperty("value").GetBoolean();
                         UpdateTopmost();
                         SaveSettings();
+                        break;
+
+                    case "hide":
+                        HideToTray();
+                        break;
+
+                    case "recordHotkey":
+                        // 設定時先停用，否則按到目前這組會把視窗收起來；取消時恢復
+                        RegisterHotkey(doc.RootElement.GetProperty("value").GetBoolean() ? null : _settings.Hotkey);
+                        break;
+
+                    case "changeHotkey":
+                        ChangeHotkey(doc.RootElement.GetProperty("hotkey").Deserialize<HotkeySetting?>(_jsonOptions));
                         break;
 
                     case "compactHeight":
@@ -424,6 +576,9 @@ namespace AgentDesk
         private const uint SwpNoActivate = 0x0010;
         private const uint MonitorDefaultToNearest = 2;
         private const int AnyProcess = -1;
+        private const int HotkeyId = 1;
+        private const uint ModNoRepeat = 0x4000;
+        private const int WmHotkey = 0x0312;
         private const int WmSysCommand = 0x0112;
         private const int WmEnterSizeMove = 0x0231;
         private const int WmExitSizeMove = 0x0232;
@@ -468,6 +623,15 @@ namespace AgentDesk
 
         [DllImport("user32.dll")]
         private static extern bool AllowSetForegroundWindow(int processId);
+
+        [DllImport("user32.dll")]
+        private static extern bool RegisterHotKey(IntPtr hwnd, int id, uint modifiers, uint key);
+
+        [DllImport("user32.dll")]
+        private static extern bool UnregisterHotKey(IntPtr hwnd, int id);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
 
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);

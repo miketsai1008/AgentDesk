@@ -17,6 +17,7 @@
       <button class="btn" data-act="clear" id="clear" hidden tabindex="-1">清除</button>
     </div>
     <div class="keys" aria-hidden="true"><span><kbd>↑</kbd><kbd>↓</kbd>移動</span><span><kbd>Enter</kbd>接續</span><span><kbd>Esc</kbd>清除搜尋／縮回</span></div>
+    <button class="btn outline add" data-act="add" data-k="add" id="add" hidden>加入資料夾</button>
     <button class="btn toggle" data-act="toggle" data-k="toggle" id="toggle"></button>
   </div>
   <div class="last" id="last"></div>
@@ -25,6 +26,8 @@
   <div class="options">
     <label><input type="checkbox" id="minimizeAfterLaunch">啟動後收到右下角</label>
     <label><input type="checkbox" id="alwaysOnTop">精簡畫面維持在最上層</label>
+    <button class="btn" data-act="hotkey" data-k="hotkey" id="hotkey" title="在任何程式裡按這組鍵叫出或收起 AgentDesk；點一下可以更改"></button>
+    <button class="btn" data-act="bottom" data-k="bottom" id="jump" title="跳到清單最下面，找回隱藏的專案" hidden></button>
   </div>
 </main>
 

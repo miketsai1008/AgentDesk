@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 
 namespace AgentDesk.Scanning
 {
@@ -33,7 +34,7 @@ namespace AgentDesk.Scanning
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp"),
             };
             List<ProjectInfo> projects = ProjectMerger.Merge(sessions, tempRoots, Directory.Exists);
-            AppLog.Info($"掃描完成：{projects.Count} 個專案，{watch.ElapsedMilliseconds} ms（重讀 {claude.ReadFileCount} 個 Claude 記錄）");
+            AppLog.Info($"掃描完成：{projects.Count(p => !p.IsTemp)} 個專案，{watch.ElapsedMilliseconds} ms（重讀 {claude.ReadFileCount} 個 Claude 記錄）");
             return new ScanResult(projects, failedClis);
 
             void Run(EmCli cli, Func<List<SessionInfo>> scan)

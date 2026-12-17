@@ -5,8 +5,21 @@ using System.Linq;
 
 namespace AgentDesk.Scanning
 {
-    /// <summary>合併後的一個專案（一個工作目錄）。Sessions 是每個用過的 CLI 各自最近的 session，最近的排在最前面。</summary>
-    public record ProjectInfo(string Name, string? Worktree, string Path, bool IsMissing, IReadOnlyList<SessionInfo> Sessions);
+    /// <summary>
+    /// 合併後的一個專案（一個工作目錄）。Sessions 是每個用過的 CLI 各自最近的 session，最近的排在最前面；
+    /// 手動加入、還沒用過 CLI 的專案沒有 session。
+    /// </summary>
+    public record ProjectInfo(string Name, string? Worktree, string Path, bool IsMissing, IReadOnlyList<SessionInfo> Sessions)
+    {
+        /// <summary>在暫存目錄底下。只有手動加入的才要顯示，所以留到套用使用者設定時才過濾。</summary>
+        public bool IsTemp { get; init; }
+
+        // 以下由 ProjectStore 填入，掃描時一律是預設值
+        public bool IsPinned { get; init; }
+        public bool IsHidden { get; init; }
+        public string? Alias { get; init; }
+        public DateTimeOffset? AddedAt { get; init; }
+    }
 
     /// <summary>把各 CLI 的 session 依工作目錄合併成專案清單，最近使用的排在最前面。</summary>
     public static class ProjectMerger
@@ -24,7 +37,7 @@ namespace AgentDesk.Scanning
 
             return sessions
                 .Select(s => (Session: s, Path: NormalizePath(s.Cwd)))
-                .Where(x => x.Path != null && !roots.Any(root => IsSameOrUnder(x.Path, root)))
+                .Where(x => x.Path != null)
                 .GroupBy(x => x.Path!, StringComparer.OrdinalIgnoreCase)
                 .Select(g =>
                 {
@@ -35,7 +48,7 @@ namespace AgentDesk.Scanning
                         .DistinctBy(s => s.Cli)
                         .Select(s => s with { Title = ToSingleLine(s.Title) })
                         .ToList();
-                    return new ProjectInfo(name, worktree, path, !directoryExists(path), latest);
+                    return new ProjectInfo(name, worktree, path, !directoryExists(path), latest) { IsTemp = roots.Any(root => IsSameOrUnder(path, root)) };
                 })
                 .OrderByDescending(p => p.Sessions[0].LastUsed)
                 .ToList();
@@ -44,7 +57,7 @@ namespace AgentDesk.Scanning
 
         #region Member Function : Format
         /// <summary>統一路徑寫法；不是完整的 Windows 路徑時回傳 null。</summary>
-        private static string? NormalizePath(string path)
+        public static string? NormalizePath(string path)
         {
             path = path.Trim().Replace('/', '\\');
 
@@ -64,7 +77,7 @@ namespace AgentDesk.Scanning
         }
 
         /// <summary>...\Foo_GIT-worktrees\feature-x 顯示成專案 Foo 的 worktree feature-x，其他用資料夾名稱。</summary>
-        private static (string Name, string? Worktree) GetDisplayName(string path)
+        public static (string Name, string? Worktree) GetDisplayName(string path)
         {
             string leaf = Path.GetFileName(path);
             if (leaf.Length == 0)

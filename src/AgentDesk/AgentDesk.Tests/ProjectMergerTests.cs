@@ -41,16 +41,16 @@ namespace AgentDesk.Tests
             Assert.Equal(new[] { "New", "Old" }, projects.Select(p => p.Name));
         }
 
-        // scratchpad 會產生大量一次性的 session，不濾掉會把真正的專案擠下去；名稱相近的正常資料夾不能被誤濾
+        // scratchpad 會產生大量一次性的 session，ProjectStore 靠這個標記濾掉；名稱相近的正常資料夾不能被誤濾
         [Fact]
-        public void TempFolders_AreHidden_ButSimilarNamesAreKept()
+        public void TempFolders_AreMarked_ButSimilarNamesAreNot()
         {
             List<ProjectInfo> projects = Merge(
                 new SessionInfo(EmCli.Claude, @"c:\temp\claude\scratchpad", _day2, "", null),
                 new SessionInfo(EmCli.Claude, @"C:\Temp", _day2, "", null),
                 new SessionInfo(EmCli.Claude, @"C:\Template", _day1, "", null));
 
-            Assert.Equal(@"C:\Template", Assert.Single(projects).Path);
+            Assert.Equal(@"C:\Template", Assert.Single(projects, p => !p.IsTemp).Path);
         }
 
         // 畫面靠 IsMissing 顯示「找不到資料夾」，並避免把它當成「接續上次」

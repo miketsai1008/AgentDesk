@@ -10,6 +10,7 @@ using Xunit;
 namespace AgentDesk.Tests
 {
     /// <summary>用合成的記錄驗證三個 CLI 的解析規則；格式是實際查證過的，內容是假的。</summary>
+    [Collection("AppDataDir")]      // AppLog.AppDataDir 是共用的，不能和其他會改它的測試同時跑
     public sealed class ScannerTests : IDisposable
     {
         private readonly string _root = Directory.CreateTempSubdirectory("AgentDeskTests-").FullName;
