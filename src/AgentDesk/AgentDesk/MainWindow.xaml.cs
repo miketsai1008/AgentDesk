@@ -223,13 +223,6 @@ namespace AgentDesk
             DwmSetWindowAttribute(hwnd, DwmBorderColor, ref color, sizeof(int));
         }
 
-        /// <summary>標題列只寫名稱、不畫圖示；Icon 仍然保留，工作列和 Alt+Tab 會用到。</summary>
-        private void HideCaptionIcon()
-        {
-            ThemeOptions options = new ThemeOptions { Flags = NoDrawIcon, Mask = NoDrawIcon };
-            SetWindowThemeAttribute(new WindowInteropHelper(this).Handle, ThemeNonClient, ref options, Marshal.SizeOf<ThemeOptions>());
-        }
-
         // 最小化與 X（含 Alt+F4）都攔下來直接收到系統匣；要結束程式只能從系統匣選單的「結束」
         private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
@@ -417,7 +410,6 @@ namespace AgentDesk
         #region Event Function : UI
         private void Window_SourceInitialized(object? sender, EventArgs e)
         {
-            HideCaptionIcon();
             HwndSource.FromHwnd(new WindowInteropHelper(this).Handle).AddHook(WndProc);
             if (!RegisterHotkey(_settings.Hotkey))
                 _hotkeyWarning = $"叫出視窗的快捷鍵 {_settings.Hotkey!.Name} 被其他程式占用，目前不能用。可以在展開後的畫面下方換一組";
@@ -587,15 +579,6 @@ namespace AgentDesk
         private const int DwmUseImmersiveDarkMode = 20;
         private const int DwmBorderColor = 34;
         private const int DwmCaptionColor = 35;
-        private const int ThemeNonClient = 1;
-        private const uint NoDrawIcon = 2;
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct ThemeOptions
-        {
-            public uint Flags;
-            public uint Mask;
-        }
 
         [StructLayout(LayoutKind.Sequential)]
         private struct NativeRect
@@ -635,9 +618,6 @@ namespace AgentDesk
 
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
-
-        [DllImport("uxtheme.dll")]
-        private static extern int SetWindowThemeAttribute(IntPtr hwnd, int attribute, ref ThemeOptions options, int size);
 
         [DllImport("user32.dll")]
         private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
