@@ -9,14 +9,12 @@ const CLI = {
   antigravity: { name: 'Antigravity', resume: id => id ? `agy --conversation ${id}` : 'agy --continue',    canPick: false, fresh: 'agy' },  // 沒有 resume 選單的啟動參數
 };
 
-const THEMES = { system: '跟隨系統', light: '淺色', dark: '深色' };       // 鍵值與 C# 的 EmTheme 對應
-
 // projects 為 null 表示還在掃描；順序由 C# 排好，最近使用的在最前面。
 // 專案的 sessions 是每個用過的 CLI 最近的 session，第一個就是上次用的；cli = 目前選定要用的 CLI（預設等於 lastCli）
 // 手動加入、還沒用過 CLI 的專案，sessions 是空的，lastCli 是 null
 // mode：compact 精簡畫面、search 因打字而展開、full 完整清單
 // renaming：正在改名的專案 id
-const S = { projects: null, failedClis: [], q: '', sel: 'hero', mode: 'compact', renaming: null, showHidden: false, hotkey: null, isRecording: false, theme: 'system' };
+const S = { projects: null, failedClis: [], q: '', sel: 'hero', mode: 'compact', renaming: null, showHidden: false, settings: null, isRecording: false };
 const all = () => S.projects ?? [];
 const find = id => id === 'hero' ? heroProject() : all().find(p => p.id === id);
 
@@ -228,8 +226,7 @@ function render({ scroll = false } = {}) {
   const hiddenCount = all().filter(p => p.isHidden).length;
   $('#jump').hidden = S.mode !== 'full' || !hiddenCount;
   $('#jump').innerHTML = `已隱藏 ${hiddenCount} 個<kbd>End</kbd>`;
-  $('#theme').innerHTML = `外觀：${THEMES[S.theme]}${I.down}`;
-  $('#hotkey').innerHTML = S.isRecording ? '請按新的快捷鍵…' : `叫出快捷鍵<kbd>${esc(S.hotkey?.name ?? '未設定')}</kbd>`;
+  $('#hotkey').innerHTML = S.isRecording ? '請按新的快捷鍵…' : esc(S.settings?.hotkey?.name ?? '未設定');
   $('#clear').hidden = !S.q;
   const q = $('#q');
   S.sel ? q.setAttribute('aria-activedescendant', 'row-' + S.sel) : q.removeAttribute('aria-activedescendant');
@@ -338,9 +335,8 @@ function endRename(save) {
 const KEY_NAMES = { Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/' };
 function stopRecording() {
   S.isRecording = false;
-  closeToast();
+  settingsMsg('');
   render();
-  $('#q').focus({ preventScroll: true });
 }
 function recordKey(e) {
   e.preventDefault();
@@ -353,8 +349,8 @@ function recordKey(e) {
   let hotkey = null;
   if (hasModifier || !['Delete', 'Backspace'].includes(e.key)) {
     // 全域快捷鍵會讓其他程式收不到那個鍵，所以會打字的鍵一定要搭配 Ctrl、Alt 或 Win
-    if (!hasModifier && !/^(F\d+|Pause|ScrollLock)$/.test(e.code)) return note('這個鍵要搭配 Ctrl、Alt 或 Win，否則其他程式會打不出來。單獨使用只能選 F1～F12、Pause 或 Scroll Lock', true);
-    if (e.altKey && e.code === 'F4') return note('Alt+F4 是關閉視窗，請換一組', true);
+    if (!hasModifier && !/^(F\d+|Pause|ScrollLock)$/.test(e.code)) return settingsMsg('這個鍵要搭配 Ctrl、Alt 或 Win，否則其他程式會打不出來。單獨使用只能選 F1～F12、Pause 或 Scroll Lock。');
+    if (e.altKey && e.code === 'F4') return settingsMsg('Alt+F4 是關閉視窗，請換一組。');
     hotkey = {
       modifiers: e.altKey * 1 | e.ctrlKey * 2 | e.shiftKey * 4 | e.metaKey * 8,       // RegisterHotKey 的旗標
       key: e.keyCode,                                                                  // 在 Windows 上就是虛擬鍵碼
@@ -366,15 +362,14 @@ function recordKey(e) {
 }
 
 const actions = {
-  theme: () => openMenu($('#theme'), '', Object.keys(THEMES).map(k => ({
-    html: THEMES[k], checked: k === S.theme, run: () => chrome.webview.postMessage({ type: 'changeTheme', value: k }),
-  }))),
+  settings: () => { closeToast(); if (S.mode === 'compact') setMode('full'); settingsMsg(''); settingsBox.showModal(); },      // 精簡畫面放不下彈窗
+  closeSettings: () => settingsBox.close(),
   hotkey: () => {
     S.isRecording = true;
     chrome.webview.postMessage({ type: 'recordHotkey', value: true });
     render();
     $('#hotkey').focus();
-    note('按下想用的按鍵或組合鍵。Esc 取消，Delete 停用快捷鍵。按了沒反應，表示已經被其他程式占用', true);
+    settingsMsg('按下想用的按鍵或組合鍵。Esc 取消，Delete 停用。按了沒反應，表示已經被其他程式占用。');
   },
   resume: (p, id) => primary(id),
   pick: p => launch(p, 'pick'),
@@ -432,7 +427,7 @@ function openMenu(anchor, heading, items, focusCli) {
   menuTop = a.top;
   m.style.left = Math.max(8, Math.min(a.left, innerWidth - r.width - 8)) + 'px';
   m.style.top = (a.bottom + 4 + r.height > innerHeight - 8 ? Math.max(8, a.top - r.height - 4) : a.bottom + 4) + 'px';
-  m.querySelectorAll('button')[focusCli ? Object.keys(CLI).indexOf(focusCli) : Math.max(0, items.findIndex(it => it.checked))].focus();
+  m.querySelectorAll('button')[focusCli ? Object.keys(CLI).indexOf(focusCli) : 0].focus();
 }
 function closeMenu(refocus) {
   if (!menuItems) return;
@@ -472,6 +467,7 @@ document.addEventListener('click', e => {
   const btn = e.target.closest('[data-act]'), row = e.target.closest('[data-row]');
   if (row && S.sel !== row.dataset.row) { S.sel = row.dataset.row; render(); }
   if (btn) return actions[btn.dataset.act](find(btn.dataset.id), btn.dataset.id);
+  if (settingsBox.open) return;
   if (!e.target.closest('input') && !getSelection().toString()) $('#q').focus({ preventScroll: true });
 });
 // 按下時就重畫會讓 click 落空，所以選取在 click 才處理；雙擊整列等於接續
@@ -491,9 +487,7 @@ for (const type of ['pointerup', 'pointercancel']) document.addEventListener(typ
 $('#hotkey').addEventListener('focusout', () => {
   if (!S.isRecording) return;
   chrome.webview.postMessage({ type: 'recordHotkey', value: false });
-  S.isRecording = false;
-  closeToast();
-  render();
+  stopRecording();
 });
 $('#list').addEventListener('focusout', e => { if (S.renaming && e.target.id === 'rename' && !isPointerDown) endRename(true); });
 
@@ -505,6 +499,7 @@ $('#q').addEventListener('compositionend', e => setQuery(e.target.value));
 document.addEventListener('keydown', e => {
   if (e.isComposing) return;
   if (S.isRecording) return recordKey(e);
+  if (settingsBox.open) return;      // Esc 關閉、方向鍵換選項都交給瀏覽器
   if (e.target.id === 'rename') {
     if (e.key !== 'Enter' && e.key !== 'Tab' && e.key !== 'Escape') return;
     e.preventDefault();
@@ -537,11 +532,22 @@ document.addEventListener('keydown', e => {
   }
 });
 
-// 勾選項的 id 就是傳給外殼的訊息種類
-$('.options').addEventListener('change', e => {
-  chrome.webview.postMessage({ type: e.target.id, value: e.target.checked });
-  $('#q').focus();
+/* ---------- 設定 ---------- */
+const settingsBox = $('#settings');
+const settingsMsg = text => { $('#settings-msg').textContent = text; };
+// 改了就立即生效，不用按確定；欄位的 name 就是傳給外殼的訊息種類（theme 已經用來回報背景色）
+settingsBox.addEventListener('change', e => {
+  const { name, type, value, checked } = e.target;
+  settingsMsg('');
+  chrome.webview.postMessage({ type: name === 'theme' ? 'changeTheme' : name, value: type === 'checkbox' ? checked : name === 'theme' ? value : value === 'true' });
 });
+settingsBox.addEventListener('click', e => { if (e.target === settingsBox) settingsBox.close(); });      // 點到彈窗外面
+settingsBox.addEventListener('close', () => $('#q').focus());
+function showSettings(m) {
+  S.settings = m;
+  for (const e of settingsBox.querySelectorAll('input')) e.checked = e.type === 'checkbox' ? m[e.name] : String(m[e.name]) === e.value;
+  render();
+}
 
 /* ---------- 與 C# 外殼溝通 ---------- */
 // 重新掃描時沿用同一個物件與 id：正在打的字、選取、選好的 CLI 與開著的選單都不受影響
@@ -561,7 +567,7 @@ function updateProjects(projects, failedClis) {
 
 const onMessage = {
   projects: m => updateProjects(m.projects, m.failedClis),
-  settings: m => { for (const id of ['minimizeAfterLaunch', 'openInNewWindow', 'alwaysOnTop']) $('#' + id).checked = m[id]; S.hotkey = m.hotkey; S.theme = m.theme; render(); },
+  settings: showSettings,
   // 外殼選好資料夾之後的結果；清單已經先送來了
   folderAdded: m => {
     const p = all().find(x => x.path.toLowerCase() === m.path.toLowerCase());
@@ -571,11 +577,11 @@ const onMessage = {
     note({ added: `已加入 ${label(p)}`, listed: `${label(p)} 已經在清單裡`, unhidden: `${label(p)} 已回到清單` }[m.result]);
   },
   // 從系統匣叫出：回到剛開啟的樣子。改到一半的名稱比照失焦，先存起來
-  reset: () => { if (S.renaming) endRename(true); closeMenu(); S.showHidden = false; S.q = $('#q').value = ''; $('#list').scrollTop = 0; setMode('compact'); $('#q').focus(); },
+  reset: () => { settingsBox.close(); if (S.renaming) endRename(true); closeMenu(); S.showHidden = false; S.q = $('#q').value = ''; $('#list').scrollTop = 0; setMode('compact'); $('#q').focus(); },
   // 使用者直接拉高或最大化視窗
   expand: () => { sentExpanded = true; if (S.mode === 'compact') setMode('full'); },
-  launched: m => { isLaunching = false; m.error ? note(m.error, true) : note(`已在 Windows Terminal 開新${$('#openInNewWindow').checked ? '視窗' : '分頁'}`); },
-  error: m => note(m.text, true),
+  launched: m => { isLaunching = false; m.error ? note(m.error, true) : note(`已在 Windows Terminal 開新${S.settings.openInNewWindow ? '視窗' : '分頁'}`); },
+  error: m => settingsBox.open ? settingsMsg(m.text) : note(m.text, true),       // 彈窗開著時，底下的提示按不到
 };
 chrome.webview.addEventListener('message', e => onMessage[e.data.type](e.data));
 

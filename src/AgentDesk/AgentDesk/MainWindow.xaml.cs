@@ -423,7 +423,7 @@ namespace AgentDesk
         {
             HwndSource.FromHwnd(new WindowInteropHelper(this).Handle).AddHook(WndProc);
             if (!RegisterHotkey(_settings.Hotkey))
-                _hotkeyWarning = $"叫出視窗的快捷鍵 {_settings.Hotkey!.Name} 被其他程式占用，目前不能用。可以在展開後的畫面下方換一組";
+                _hotkeyWarning = $"叫出視窗的快捷鍵 {_settings.Hotkey!.Name} 被其他程式占用，目前不能用。可以到設定裡換一組";
 
             // 以展開後的高度置中，展開時才不必移動視窗
             NativeRect work = GetWorkArea();
