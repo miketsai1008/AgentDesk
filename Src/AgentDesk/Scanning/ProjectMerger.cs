@@ -5,16 +5,8 @@ using System.Linq;
 
 namespace AgentDesk.Scanning
 {
-    /// <summary>合併後的一個專案（一個工作目錄）。LastCli、LastUsed 與 Title 都來自最近的那個 session。</summary>
-    public record ProjectInfo(
-        string Name,
-        string? Worktree,
-        string Path,
-        EmCli LastCli,
-        DateTimeOffset LastUsed,
-        string Title,
-        bool IsMissing,
-        IReadOnlyList<EmCli> UsedClis);
+    /// <summary>合併後的一個專案（一個工作目錄）。Sessions 是每個用過的 CLI 各自最近的 session，最近的排在最前面。</summary>
+    public record ProjectInfo(string Name, string? Worktree, string Path, bool IsMissing, IReadOnlyList<SessionInfo> Sessions);
 
     /// <summary>把各 CLI 的 session 依工作目錄合併成專案清單，最近使用的排在最前面。</summary>
     public static class ProjectMerger
@@ -36,14 +28,16 @@ namespace AgentDesk.Scanning
                 .GroupBy(x => x.Path!, StringComparer.OrdinalIgnoreCase)
                 .Select(g =>
                 {
-                    var last = g.MaxBy(x => x.Session.LastUsed);
-                    string path = last.Path!;
+                    string path = g.MaxBy(x => x.Session.LastUsed).Path!;
                     (string name, string? worktree) = GetDisplayName(path);
-                    return new ProjectInfo(
-                        name, worktree, path, last.Session.Cli, last.Session.LastUsed, ToSingleLine(last.Session.Title),
-                        !directoryExists(path), g.Select(x => x.Session.Cli).Distinct().Order().ToList());
+                    List<SessionInfo> latest = g.Select(x => x.Session)
+                        .OrderByDescending(s => s.LastUsed)
+                        .DistinctBy(s => s.Cli)
+                        .Select(s => s with { Title = ToSingleLine(s.Title) })
+                        .ToList();
+                    return new ProjectInfo(name, worktree, path, !directoryExists(path), latest);
                 })
-                .OrderByDescending(p => p.LastUsed)
+                .OrderByDescending(p => p.Sessions[0].LastUsed)
                 .ToList();
         }
         #endregion

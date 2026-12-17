@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -7,6 +8,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
+using AgentDesk.Launching;
 using AgentDesk.Scanning;
 using Microsoft.Web.WebView2.Core;
 
@@ -21,8 +23,9 @@ namespace AgentDesk
         #region Define Field
         // .example 是保留網域，不會真的去查 DNS
         private const string WebHost = "agentdesk.example";
+        private const double DefaultExpandedWidth = 920;
         private const double DefaultExpandedHeight = 680;
-        private const double MinExpandedHeight = 420;
+        private const double MinExpandedHeight = 420;       // 比這個矮就回到精簡畫面
 
         private static readonly JsonSerializerOptions _jsonOptions = new JsonSerializerOptions
         {
@@ -30,21 +33,50 @@ namespace AgentDesk
             Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
         };
 
-        private Task<ScanResult>? _scanTask;
+        private readonly AppSettings _settings = AppSettings.Load();
+
+        private ScanResult? _scanResult;
+        private bool _isScanning;
+        private bool _isWebReady;
 
         private bool _isExpanded;
+        private bool _isDragging;       // 使用者正在拖曳視窗或邊框
         private double _compactHeight = double.PositiveInfinity;    // 網頁回報之前還不知道
+        private double _compactWidth;
+        private double _expandedWidth = DefaultExpandedWidth;
         private double _expandedHeight = DefaultExpandedHeight;
 
-        // 展開時可能為了不超出螢幕而往上移，縮回時要回到原位（螢幕像素）
-        private int _compactTop;
-        private int _expandedTop;
+        // 展開時可能為了不超出螢幕而移動，縮回時要回到原位（螢幕像素）
+        private NativeRect _compactBounds;
+        private NativeRect _expandedBounds;
         #endregion
 
         #region Constructor / Destructor
         public MainWindow()
         {
             InitializeComponent();
+            Topmost = _settings.AlwaysOnTop;
+        }
+        #endregion
+
+        #region Member Function : Tray
+        /// <summary>從系統匣或重複執行時叫出：回到精簡畫面並重新掃描。</summary>
+        public void ShowFromTray()
+        {
+            Show();
+            if (WindowState == WindowState.Minimized)
+                WindowState = WindowState.Normal;
+            Activate();
+            WebMain.Focus();
+            PostToWeb(new { Type = "reset" });
+            _ = ScanAsync();
+        }
+
+        private void HideToTray()
+        {
+            WindowState = WindowState.Normal;
+            Hide();
+            PostToWeb(new { Type = "reset" });      // 趁看不見時先縮回，叫出來才不會閃一下
         }
         #endregion
 
@@ -52,24 +84,38 @@ namespace AgentDesk
         private void Expand()
         {
             _isExpanded = true;
-            _compactTop = GetBounds().Top;
-            Place(_compactTop, _expandedHeight);
-            _expandedTop = GetBounds().Top;
-            MinHeight = MinExpandedHeight;      // 放在後面，否則 WPF 會先把視窗拉到最小高度，多閃一次
+            _compactBounds = GetBounds();
+            Place(_compactBounds.Left, _compactBounds.Top, _expandedWidth, _expandedHeight);
+            _expandedBounds = GetBounds();
         }
 
         private void Collapse()
         {
-            if (WindowState == WindowState.Normal)
-                _expandedHeight = ActualHeight;
-            else
+            if (WindowState != WindowState.Normal)
+            {
                 WindowState = WindowState.Normal;
+            }
+            else if (ActualHeight >= MinExpandedHeight)
+            {
+                _expandedWidth = ActualWidth;
+                _expandedHeight = ActualHeight;
+            }
 
             _isExpanded = false;
             MinHeight = 0;
-            int top = GetBounds().Top;
-            Place(top == _expandedTop ? _compactTop : top, _compactHeight);
+            NativeRect rect = GetBounds();
+            Place(
+                rect.Left == _expandedBounds.Left ? _compactBounds.Left : rect.Left,
+                rect.Top == _expandedBounds.Top ? _compactBounds.Top : rect.Top,
+                _compactWidth, _compactHeight);
             MinHeight = _compactHeight;
+        }
+
+        // 從最大化還原，或使用者把視窗拉矮：放不下完整清單，就回到精簡畫面
+        private void CollapseIfTooShort()
+        {
+            if (_isExpanded && !_isDragging && WindowState == WindowState.Normal && ActualHeight < MinExpandedHeight)
+                PostToWeb(new { Type = "reset" });
         }
 
         private void SetCompactHeight(double contentHeight)
@@ -82,20 +128,21 @@ namespace AgentDesk
             if (_isExpanded)
                 return;
             MinHeight = 0;
-            Place(GetBounds().Top, height);
+            NativeRect rect = GetBounds();
+            Place(rect.Left, rect.Top, ActualWidth, height);
             MinHeight = height;
         }
 
-        /// <summary>一次設定位置與高度以免閃爍，並保證留在目前螢幕的工作區內。top 是螢幕像素，height 是 WPF 單位。</summary>
-        private void Place(int top, double height)
+        /// <summary>一次設定位置與大小以免閃爍，並保證留在目前螢幕的工作區內。left、top 是螢幕像素，width、height 是 WPF 單位。</summary>
+        private void Place(int left, int top, double width, double height)
         {
             IntPtr hwnd = new WindowInteropHelper(this).Handle;
-            NativeRect rect = GetBounds();
             NativeRect work = GetWorkArea();
+            DpiScale dpi = VisualTreeHelper.GetDpi(this);
 
-            int newWidth = Math.Min(rect.Right - rect.Left, work.Right - work.Left);
-            int newHeight = Math.Min((int)Math.Ceiling(height * VisualTreeHelper.GetDpi(this).DpiScaleY), work.Bottom - work.Top);
-            int newLeft = Math.Clamp(rect.Left, work.Left, work.Right - newWidth);
+            int newWidth = Math.Min((int)Math.Round(width * dpi.DpiScaleX), work.Right - work.Left);
+            int newHeight = Math.Min((int)Math.Ceiling(height * dpi.DpiScaleY), work.Bottom - work.Top);
+            int newLeft = Math.Clamp(left, work.Left, work.Right - newWidth);
             int newTop = Math.Clamp(top, work.Top, work.Bottom - newHeight);
             SetWindowPos(hwnd, IntPtr.Zero, newLeft, newTop, newWidth, newHeight, SwpNoZOrder | SwpNoActivate);
         }
@@ -114,31 +161,149 @@ namespace AgentDesk
         }
         #endregion
 
+        #region Member Function : Frame
+        /// <summary>標題列與邊框用網頁的背景色，看起來連成一片。保留原生視窗框，拖曳、貼齊與按鈕都照常。</summary>
+        private void SetFrameColor(byte red, byte green, byte blue, bool isDark)
+        {
+            Background = new SolidColorBrush(Color.FromRgb(red, green, blue));      // 展開瞬間露出的底色也要一致
+
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            int dark = isDark ? 1 : 0;      // 決定標題列按鈕是淺色還是深色
+            int color = red | green << 8 | blue << 16;
+            DwmSetWindowAttribute(hwnd, DwmUseImmersiveDarkMode, ref dark, sizeof(int));
+            DwmSetWindowAttribute(hwnd, DwmCaptionColor, ref color, sizeof(int));
+            DwmSetWindowAttribute(hwnd, DwmBorderColor, ref color, sizeof(int));
+        }
+
+        /// <summary>標題列只寫名稱、不畫圖示；Icon 仍然保留，工作列和 Alt+Tab 會用到。</summary>
+        private void HideCaptionIcon()
+        {
+            ThemeOptions options = new ThemeOptions { Flags = NoDrawIcon, Mask = NoDrawIcon };
+            SetWindowThemeAttribute(new WindowInteropHelper(this).Handle, ThemeNonClient, ref options, Marshal.SizeOf<ThemeOptions>());
+        }
+
+        // 最小化與 X（含 Alt+F4）都攔下來直接收到系統匣；要結束程式只能從系統匣選單的「結束」
+        private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            if (msg == WmSysCommand && ((int)wParam & 0xFFF0) is ScMinimize or ScClose)
+            {
+                handled = true;
+                HideToTray();
+            }
+            else if (msg == WmEnterSizeMove)
+            {
+                _isDragging = true;
+            }
+            else if (msg == WmExitSizeMove)
+            {
+                _isDragging = false;
+                CollapseIfTooShort();       // 拖曳途中不縮回，放開才決定
+            }
+            return IntPtr.Zero;
+        }
+        #endregion
+
         #region Member Function : Web
         private void PostToWeb(object message)
         {
-            WebMain.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(message, _jsonOptions));
+            if (_isWebReady)
+                WebMain.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(message, _jsonOptions));
         }
 
-        private async Task SendProjectsAsync()
+        private async Task ScanAsync()
         {
-            ScanResult result = await _scanTask!;
-            PostToWeb(new { Type = "projects", result.Projects, result.FailedClis });
+            if (_isScanning)
+                return;     // 正在跑的那一次完成後會更新畫面
+
+            _isScanning = true;
+            try
+            {
+                _scanResult = await Task.Run(ProjectScanner.Scan);
+                PostProjects();
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("掃描失敗", ex);
+                PostToWeb(new { Type = "error", Text = $"專案清單讀取失敗：{ex.Message}" });
+            }
+            finally
+            {
+                _isScanning = false;
+            }
         }
+
+        private void PostProjects()
+        {
+            if (_scanResult != null)
+                PostToWeb(new { Type = "projects", _scanResult.Projects, _scanResult.FailedClis });
+        }
+
+        private async Task LaunchAsync(JsonElement message)
+        {
+            LaunchMessage request = message.Deserialize<LaunchMessage>(_jsonOptions)!;
+            try
+            {
+                AllowSetForegroundWindow(AnyProcess);       // 讓終端機可以跳到最前面
+                await CliLauncher.LaunchAsync(request.Cli, request.Action, request.Path, request.SessionId);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error($"啟動 {request.Cli} 失敗", ex);
+                PostToWeb(new { Type = "launched", Error = $"無法啟動：{ex.Message}" });
+                return;
+            }
+
+            PostToWeb(new { Type = "launched" });
+            if (_settings.MinimizeAfterLaunch)
+                HideToTray();
+        }
+
+        private void OpenFolder(string path)
+        {
+            try
+            {
+                if (!Directory.Exists(path))
+                    throw new DirectoryNotFoundException($"找不到資料夾 {path}");
+                Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("開啟資料夾失敗", ex);
+                PostToWeb(new { Type = "error", Text = $"無法開啟：{ex.Message}" });
+            }
+        }
+
+        private void SaveSettings()
+        {
+            try
+            {
+                _settings.Save();
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("設定儲存失敗", ex);
+                PostToWeb(new { Type = "error", Text = $"設定沒有存起來，重開後會還原：{ex.Message}" });
+            }
+        }
+
+        private record LaunchMessage(EmCli Cli, EmLaunchAction Action, string Path, string? SessionId);
         #endregion
 
         #region Event Function : UI
         private void Window_SourceInitialized(object? sender, EventArgs e)
         {
+            HideCaptionIcon();
+            HwndSource.FromHwnd(new WindowInteropHelper(this).Handle).AddHook(WndProc);
+
             // 以展開後的高度置中，展開時才不必移動視窗
             NativeRect work = GetWorkArea();
             int expandedHeight = (int)(DefaultExpandedHeight * VisualTreeHelper.GetDpi(this).DpiScaleY);
-            Place(work.Top + Math.Max(0, (work.Bottom - work.Top - expandedHeight) / 2), Height);
+            Place(GetBounds().Left, work.Top + Math.Max(0, (work.Bottom - work.Top - expandedHeight) / 2), Width, Height);
         }
 
         private async void Window_Loaded(object sender, RoutedEventArgs e)
         {
-            _scanTask = Task.Run(ProjectScanner.Scan);
+            _ = ScanAsync();
             try
             {
                 CoreWebView2Environment env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(AppLog.AppDataDir, "WebView2"));
@@ -165,13 +330,27 @@ namespace AgentDesk
         // 精簡畫面被使用者拉高或最大化時，直接展開成完整清單，不留一塊空白
         private void Window_SizeChanged(object sender, SizeChangedEventArgs e)
         {
-            if (_isExpanded || e.NewSize.Height <= _compactHeight + 8)
+            if (_isExpanded)
+            {
+                CollapseIfTooShort();
                 return;
+            }
+            if (e.NewSize.Height <= _compactHeight + 8)
+            {
+                _compactWidth = e.NewSize.Width;
+                return;
+            }
 
             _isExpanded = true;
-            _compactTop = _expandedTop = GetBounds().Top;
-            MinHeight = MinExpandedHeight;
+            _compactBounds = _expandedBounds = GetBounds();
             PostToWeb(new { Type = "expand" });
+        }
+
+        // 最小化不一定經過標題列按鈕（例如 Win+↓），一樣收到系統匣
+        private void Window_StateChanged(object? sender, EventArgs e)
+        {
+            if (WindowState == WindowState.Minimized)
+                Dispatcher.BeginInvoke(HideToTray);
         }
 
         private async void WebMain_WebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
@@ -184,7 +363,32 @@ namespace AgentDesk
                     case "ready":
                         // 鍵盤焦點要進到網頁，開啟後才能直接打字搜尋或按 Enter
                         WebMain.Focus();
-                        await SendProjectsAsync();
+                        _isWebReady = true;
+                        PostToWeb(new { Type = "settings", _settings.MinimizeAfterLaunch, _settings.AlwaysOnTop });
+                        PostProjects();
+                        break;
+
+                    case "theme":
+                        JsonElement rgb = doc.RootElement.GetProperty("background");
+                        SetFrameColor(rgb[0].GetByte(), rgb[1].GetByte(), rgb[2].GetByte(), doc.RootElement.GetProperty("isDark").GetBoolean());
+                        break;
+
+                    case "launch":
+                        await LaunchAsync(doc.RootElement);
+                        break;
+
+                    case "openFolder":
+                        OpenFolder(doc.RootElement.GetProperty("path").GetString()!);
+                        break;
+
+                    case "minimizeAfterLaunch":
+                        _settings.MinimizeAfterLaunch = doc.RootElement.GetProperty("value").GetBoolean();
+                        SaveSettings();
+                        break;
+
+                    case "alwaysOnTop":
+                        Topmost = _settings.AlwaysOnTop = doc.RootElement.GetProperty("value").GetBoolean();
+                        SaveSettings();
                         break;
 
                     case "compactHeight":
@@ -212,6 +416,24 @@ namespace AgentDesk
         private const uint SwpNoZOrder = 0x0004;
         private const uint SwpNoActivate = 0x0010;
         private const uint MonitorDefaultToNearest = 2;
+        private const int AnyProcess = -1;
+        private const int WmSysCommand = 0x0112;
+        private const int WmEnterSizeMove = 0x0231;
+        private const int WmExitSizeMove = 0x0232;
+        private const int ScMinimize = 0xF020;
+        private const int ScClose = 0xF060;
+        private const int DwmUseImmersiveDarkMode = 20;
+        private const int DwmBorderColor = 34;
+        private const int DwmCaptionColor = 35;
+        private const int ThemeNonClient = 1;
+        private const uint NoDrawIcon = 2;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct ThemeOptions
+        {
+            public uint Flags;
+            public uint Mask;
+        }
 
         [StructLayout(LayoutKind.Sequential)]
         private struct NativeRect
@@ -236,6 +458,15 @@ namespace AgentDesk
 
         [DllImport("user32.dll")]
         private static extern bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
+
+        [DllImport("user32.dll")]
+        private static extern bool AllowSetForegroundWindow(int processId);
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+        [DllImport("uxtheme.dll")]
+        private static extern int SetWindowThemeAttribute(IntPtr hwnd, int attribute, ref ThemeOptions options, int size);
 
         [DllImport("user32.dll")]
         private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);

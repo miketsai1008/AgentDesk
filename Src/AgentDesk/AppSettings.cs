@@ -1,0 +1,44 @@
+using System;
+using System.IO;
+using System.Text.Json;
+
+namespace AgentDesk
+{
+    /// <summary>使用者偏好，存在 %LOCALAPPDATA%\MCW\AgentDesk\settings.json。</summary>
+    public class AppSettings
+    {
+        #region Define Property
+        /// <summary>成功啟動 CLI 後把視窗收到系統匣。</summary>
+        public bool MinimizeAfterLaunch { get; set; } = true;
+
+        /// <summary>視窗維持在其他視窗上面。</summary>
+        public bool AlwaysOnTop { get; set; }
+
+        private static string FilePath => Path.Combine(AppLog.AppDataDir, "settings.json");
+        #endregion
+
+        #region Member Function : File
+        public static AppSettings Load()
+        {
+            try
+            {
+                if (File.Exists(FilePath))
+                    return JsonSerializer.Deserialize<AppSettings>(File.ReadAllBytes(FilePath)) ?? new AppSettings();
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("設定讀取失敗，改用預設值", ex);
+            }
+            return new AppSettings();
+        }
+
+        public void Save()
+        {
+            Directory.CreateDirectory(AppLog.AppDataDir);
+            string temp = FilePath + ".tmp";
+            File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(this));
+            File.Move(temp, FilePath, true);
+        }
+        #endregion
+    }
+}

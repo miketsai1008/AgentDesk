@@ -101,7 +101,8 @@ namespace AgentDesk.Tests
             WriteFile(@"projects\a\1.jsonl", """{"cwd":"D:\\Sdk","entrypoint":"sdk-ts","timestamp":"2026-01-01T00:00:00Z"}""");
             WriteFile(@"projects\a\2.jsonl", """{"cwd":"D:\\Cli","entrypoint":"cli","timestamp":"2026-01-01T00:00:00Z"}""");
 
-            Assert.Equal(@"D:\Cli", Assert.Single(CreateClaudeScanner().Scan()).Cwd);
+            SessionInfo session = Assert.Single(CreateClaudeScanner().Scan());
+            Assert.Equal((@"D:\Cli", "2"), (session.Cwd, session.Id));
         }
 
         // 記錄有數百 MB：沒變動的檔案不該重讀，變動的檔案一定要重讀，否則清單會停在舊資料
@@ -163,24 +164,24 @@ namespace AgentDesk.Tests
         [Fact]
         public void Codex_ListsOnlyResumableThreads_FromNewestDatabase()
         {
-            const string Schema = "CREATE TABLE threads(cwd TEXT, name TEXT, title TEXT, recency_at INTEGER, updated_at INTEGER, archived INTEGER, source TEXT, preview TEXT);";
-            CreateDb(@"codex\state_9.sqlite", Schema + @"INSERT INTO threads VALUES('D:\Old', NULL, '', 1, 1, 0, 'cli', 'x');");
+            const string Schema = "CREATE TABLE threads(id TEXT, cwd TEXT, name TEXT, title TEXT, recency_at INTEGER, updated_at INTEGER, archived INTEGER, source TEXT, preview TEXT);";
+            CreateDb(@"codex\state_9.sqlite", Schema + @"INSERT INTO threads VALUES('a', 'D:\Old', NULL, '', 1, 1, 0, 'cli', 'x');");
             CreateDb(@"codex\state_10.sqlite", Schema + """
                 INSERT INTO threads VALUES
-                    ('\\?\D:\Named',   '名稱', '第一則訊息', 100, 999, 0, 'vscode', 'x'),
-                    ('\\?\D:\Unnamed', NULL,   '第一則訊息', 0,   200, 0, 'cli',    'x'),
-                    ('D:\Archived',    NULL,   '', 1, 1, 1, 'cli',  'x'),
-                    ('D:\Exec',        NULL,   '', 1, 1, 0, 'exec', 'x'),
-                    ('D:\Subagent',    NULL,   '', 1, 1, 0, '{"subagent":{}}', 'x'),
-                    ('D:\Empty',       NULL,   '', 1, 1, 0, 'cli',  '');
+                    ('id-Named', '\\?\D:\Named',   '名稱', '第一則訊息', 100, 999, 0, 'vscode', 'x'),
+                    ('id-Unnamed', '\\?\D:\Unnamed', NULL,   '第一則訊息', 0,   200, 0, 'cli',    'x'),
+                    ('id-Archived', 'D:\Archived',    NULL,   '', 1, 1, 1, 'cli',  'x'),
+                    ('id-Exec', 'D:\Exec',        NULL,   '', 1, 1, 0, 'exec', 'x'),
+                    ('id-Subagent', 'D:\Subagent',    NULL,   '', 1, 1, 0, '{"subagent":{}}', 'x'),
+                    ('id-Empty', 'D:\Empty',       NULL,   '', 1, 1, 0, 'cli',  '');
                 """);
 
             List<SessionInfo> sessions = new CodexScanner(Path.Combine(_root, "codex"), _root).Scan();
 
             // updated_at 會被 Codex 的資料遷移改掉，所以有 recency_at 就用它
             Assert.Equal(
-                new[] { (@"\\?\D:\Named", "名稱", 100L), (@"\\?\D:\Unnamed", "第一則訊息", 200L) },
-                sessions.Select(s => (s.Cwd, s.Title, s.LastUsed.ToUnixTimeSeconds())));
+                new[] { ("id-Named", @"\\?\D:\Named", "名稱", 100L), ("id-Unnamed", @"\\?\D:\Unnamed", "第一則訊息", 200L) },
+                sessions.Select(s => (s.Id!, s.Cwd, s.Title, s.LastUsed.ToUnixTimeSeconds())));
         }
 
         // 資料庫改名或搬走時不能當成「沒用過 Codex」
@@ -211,8 +212,8 @@ namespace AgentDesk.Tests
             List<SessionInfo> sessions = new AntigravityScanner(Path.Combine(_root, "agy"), _root).Scan();
 
             Assert.Equal(
-                new[] { (@"D:\A", ""), (@"D:\NoConversation", ""), (@"D:\A", "摘要") },
-                sessions.Select(s => (s.Cwd, s.Title)));
+                new[] { (@"D:\A", "", null), (@"D:\NoConversation", "", null), (@"D:\A", "摘要", (string?)"id-1") },
+                sessions.Select(s => (s.Cwd, s.Title, s.Id)));
             Assert.Equal(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero), sessions[2].LastUsed, TimeSpan.FromSeconds(1));
         }
         #endregion

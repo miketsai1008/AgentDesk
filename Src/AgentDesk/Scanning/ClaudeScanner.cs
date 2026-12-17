@@ -97,9 +97,10 @@ namespace AgentDesk.Scanning
                 SaveCache(entries);
 
             // claude --continue 與歷史對話都會跳過非互動的 session，列出來也無法接續
-            return entries.Values
-                .Where(e => e.Session.IsValid && e.Session.IsInteractive)
-                .Select(e => new SessionInfo(EmCli.Claude, e.Session.Cwd!, e.Session.LastUsed, e.Session.Title))
+            return entries
+                .Where(e => e.Value.Session.IsValid && e.Value.Session.IsInteractive)
+                .Select(e => new SessionInfo(EmCli.Claude, e.Value.Session.Cwd!, e.Value.Session.LastUsed, e.Value.Session.Title,
+                    Path.GetFileNameWithoutExtension(e.Key)))     // 檔名就是 session ID
                 .ToList();
         }
         #endregion

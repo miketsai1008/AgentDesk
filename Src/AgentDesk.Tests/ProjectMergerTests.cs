@@ -21,13 +21,13 @@ namespace AgentDesk.Tests
         public void SameFolderWrittenDifferently_BecomesOneProjectWithAllUsedClis()
         {
             ProjectInfo project = Assert.Single(Merge(
-                new SessionInfo(EmCli.Claude, @"D:\Work\App", _day1, "舊的"),
-                new SessionInfo(EmCli.Codex, @"\\?\d:\work\app", _day2, "新的"),
-                new SessionInfo(EmCli.Claude, "D:/Work/App/", _day1, "")));
+                new SessionInfo(EmCli.Claude, @"D:\Work\App", _day1, "舊的", null),
+                new SessionInfo(EmCli.Codex, @"\\?\d:\work\app", _day2, "新的", "codex-id"),
+                new SessionInfo(EmCli.Claude, "D:/Work/App/", _day1, "", null)));
 
-            Assert.Equal(new[] { EmCli.Claude, EmCli.Codex }, project.UsedClis);
-            // 「接續上次」要接到最近的那一個，CLI、時間、標題必須來自同一個 session
-            Assert.Equal((EmCli.Codex, _day2, "新的"), (project.LastCli, project.LastUsed, project.Title));
+            // 「接續上次」要接到最近的那一個，CLI、時間、標題、ID 必須來自同一個 session；切換 CLI 時才能接到該 CLI 的
+            Assert.Equal(new[] { EmCli.Codex, EmCli.Claude }, project.Sessions.Select(s => s.Cli));
+            Assert.Equal((_day2, "新的", "codex-id"), (project.Sessions[0].LastUsed, project.Sessions[0].Title, project.Sessions[0].Id));
         }
 
         // 排序決定哪一個專案會成為「接續上次」
@@ -35,8 +35,8 @@ namespace AgentDesk.Tests
         public void MostRecentProjectComesFirst()
         {
             List<ProjectInfo> projects = Merge(
-                new SessionInfo(EmCli.Claude, @"D:\Old", _day1, ""),
-                new SessionInfo(EmCli.Claude, @"D:\New", _day2, ""));
+                new SessionInfo(EmCli.Claude, @"D:\Old", _day1, "", null),
+                new SessionInfo(EmCli.Claude, @"D:\New", _day2, "", null));
 
             Assert.Equal(new[] { "New", "Old" }, projects.Select(p => p.Name));
         }
@@ -46,9 +46,9 @@ namespace AgentDesk.Tests
         public void TempFolders_AreHidden_ButSimilarNamesAreKept()
         {
             List<ProjectInfo> projects = Merge(
-                new SessionInfo(EmCli.Claude, @"c:\temp\claude\scratchpad", _day2, ""),
-                new SessionInfo(EmCli.Claude, @"C:\Temp", _day2, ""),
-                new SessionInfo(EmCli.Claude, @"C:\Template", _day1, ""));
+                new SessionInfo(EmCli.Claude, @"c:\temp\claude\scratchpad", _day2, "", null),
+                new SessionInfo(EmCli.Claude, @"C:\Temp", _day2, "", null),
+                new SessionInfo(EmCli.Claude, @"C:\Template", _day1, "", null));
 
             Assert.Equal(@"C:\Template", Assert.Single(projects).Path);
         }
@@ -57,7 +57,7 @@ namespace AgentDesk.Tests
         [Fact]
         public void DeletedFolder_IsKeptAndMarkedMissing()
         {
-            Assert.True(Assert.Single(Merge(new SessionInfo(EmCli.Claude, @"D:\Deleted", _day1, ""))).IsMissing);
+            Assert.True(Assert.Single(Merge(new SessionInfo(EmCli.Claude, @"D:\Deleted", _day1, "", null))).IsMissing);
         }
 
         // worktree 的資料夾名稱只有分支名，單獨顯示會看不出是哪個專案
@@ -67,7 +67,7 @@ namespace AgentDesk.Tests
         [InlineData(@"D:\", @"D:\", null)]
         public void DisplayName_ShowsRepoAndWorktree(string path, string name, string? worktree)
         {
-            ProjectInfo project = Assert.Single(Merge(new SessionInfo(EmCli.Claude, path, _day1, "")));
+            ProjectInfo project = Assert.Single(Merge(new SessionInfo(EmCli.Claude, path, _day1, "", null)));
 
             Assert.Equal((name, worktree), (project.Name, project.Worktree));
         }

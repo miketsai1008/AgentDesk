@@ -18,7 +18,8 @@ namespace AgentDesk.Scanning
         private const string Sql = """
             SELECT cwd,
                    COALESCE(NULLIF(TRIM(name), ''), title),
-                   CASE WHEN recency_at > 0 THEN recency_at ELSE updated_at END
+                   CASE WHEN recency_at > 0 THEN recency_at ELSE updated_at END,
+                   id
             FROM threads
             WHERE archived = 0 AND source IN ('cli', 'vscode') AND preview <> ''
             """;
@@ -51,7 +52,7 @@ namespace AgentDesk.Scanning
             }
 
             CliFile.QueryCopy(dbPath, _workDir, Sql, row => sessions.Add(new SessionInfo(
-                EmCli.Codex, row.GetString(0), DateTimeOffset.FromUnixTimeSeconds(row.GetInt64(2)), row.GetString(1))));
+                EmCli.Codex, row.GetString(0), DateTimeOffset.FromUnixTimeSeconds(row.GetInt64(2)), row.GetString(1), row.GetString(3))));
             return sessions;
         }
 

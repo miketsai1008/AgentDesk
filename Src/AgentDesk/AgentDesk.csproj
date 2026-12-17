@@ -5,10 +5,15 @@
     <TargetFramework>net9.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
     <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationIcon>AgentDesk.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- WinForms 只用來顯示系統匣圖示；DPI 仍由 app.manifest 設定 -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
+    <Resource Include="AgentDesk.ico" />
     <Content Include="Web\**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

@@ -76,7 +76,7 @@ namespace AgentDesk.Scanning
                 string? workspace = doc.RootElement.GetProperty("workspace").GetString();
                 long timestamp = doc.RootElement.GetProperty("timestamp").GetInt64();
                 if (!string.IsNullOrEmpty(workspace))
-                    sessions.Add(new SessionInfo(EmCli.Antigravity, workspace, DateTimeOffset.FromUnixTimeMilliseconds(timestamp), string.Empty));
+                    sessions.Add(new SessionInfo(EmCli.Antigravity, workspace, DateTimeOffset.FromUnixTimeMilliseconds(timestamp), string.Empty, null));
             }
             catch (Exception ex)
             {
@@ -98,7 +98,7 @@ namespace AgentDesk.Scanning
                 foreach ((string workspace, string id) in lastByWorkspace)
                 {
                     if (summaries.TryGetValue(id, out (DateTimeOffset Time, string Title) summary))
-                        sessions.Add(new SessionInfo(EmCli.Antigravity, workspace, summary.Time, summary.Title));
+                        sessions.Add(new SessionInfo(EmCli.Antigravity, workspace, summary.Time, summary.Title, id));
                 }
             }
             catch (Exception ex)

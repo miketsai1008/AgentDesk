@@ -2,14 +2,15 @@
 
 /* ---------- 資料 ---------- */
 // 鍵值與 C# 的 EmCli 對應
+// resume 只用來顯示，真正的指令由 C# 的 CliLauncher 組
 const CLI = {
-  claude:      { name: 'Claude',      resume: 'claude --continue',   canPick: true,  fresh: 'claude' },
-  codex:       { name: 'Codex',       resume: 'codex resume --last', canPick: true,  fresh: 'codex' },
-  antigravity: { name: 'Antigravity', resume: 'agy --continue',      canPick: false, fresh: 'agy' },  // 沒有 resume 選單的啟動參數
+  claude:      { name: 'Claude',      resume: id => id ? `claude --resume ${id}` : 'claude --continue',    canPick: true,  fresh: 'claude' },
+  codex:       { name: 'Codex',       resume: id => `codex resume ${id ?? '--last'}`,                      canPick: true,  fresh: 'codex' },
+  antigravity: { name: 'Antigravity', resume: id => id ? `agy --conversation ${id}` : 'agy --continue',    canPick: false, fresh: 'agy' },  // 沒有 resume 選單的啟動參數
 };
 
 // projects 為 null 表示還在掃描；順序由 C# 排好，最近使用的在最前面。
-// 專案的 lastCli = 上次用的 CLI；cli = 目前選定要用的 CLI（預設等於 lastCli）
+// 專案的 sessions 是每個用過的 CLI 最近的 session，第一個就是上次用的；cli = 目前選定要用的 CLI（預設等於 lastCli）
 // mode：compact 精簡畫面、search 因打字而展開、full 完整清單
 const S = { projects: null, failedClis: [], q: '', sel: 'hero', mode: 'compact' };
 const all = () => S.projects ?? [];
@@ -20,7 +21,8 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const label = p => p.worktree ? `${p.name} › ${p.worktree}` : p.name;
 // 沒在這個專案用過的 CLI 沒有東西可以接續，只能新開
-const canResume = p => p.usedClis.includes(p.cli);
+const session = p => p.sessions.find(s => s.cli === p.cli);
+const canResume = p => !!session(p);
 
 const pad = n => String(n).padStart(2, '0');
 const hhmm = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -41,6 +43,7 @@ const svg = (d, s = 16) => `<svg width="${s}" height="${s}" viewBox="0 0 16 16" 
 const I = {
   down: svg('<path d="m4 6 4 4 4-4"/>', 12),
   branch: svg('<circle cx="4.500" cy="3.500" r="1.500"/><circle cx="4.500" cy="12.500" r="1.500"/><circle cx="11.500" cy="5" r="1.500"/><path d="M4.500 5v6M11.500 6.500c0 2.500-7 1.500-7 4"/>', 14),
+  folder: svg('<path d="M1.500 4v8.500h13v-7h-6.500l-1.500-2h-5z"/>'),
   warn: svg('<path d="M8 2 14.500 13.500h-13zM8 6.500v3M8 11.700v.1"/>', 14),
 };
 
@@ -73,22 +76,23 @@ function renderHero() {
   if (el.hidden) { el.innerHTML = ''; return; }
   const sel = S.sel === 'hero', c = CLI[p.cli], b = (act, cls, text, extra = '') =>
     `<button class="btn ${cls}" data-act="${act}" data-id="hero" data-k="hero:${act}" ${extra}>${text}</button>`;
-  const main = 'go ' + (sel ? 'solid' : 'outline'), enter = sel ? '<kbd>Enter</kbd>' : '', popup = 'aria-haspopup="menu"';
+  const title = session(p)?.title, main = 'go ' + (sel ? 'solid' : 'outline'), enter = sel ? '<kbd>Enter</kbd>' : '', popup = 'aria-haspopup="menu"';
   el.innerHTML = `
   <section class="hero term cli-${p.cli} ${sel ? 'sel' : ''}" id="row-hero" data-row="hero" aria-label="接續上次">
-    <div class="strip">${cliTab(p, 'hero', 0)}<h1>接續上次</h1><time title="${fullTime(p.lastUsed)}">${when(p.lastUsed)}</time></div>
+    <div class="strip">${cliTab(p, 'hero', 0)}<h1>接續上次</h1><time title="${fullTime(p.sessions[0].lastUsed)}">${when(p.sessions[0].lastUsed)}</time></div>
     <div class="hero-body">
       <div class="hero-id">
         <div class="hero-name">${esc(label(p))}</div>
-        <div class="hero-session">${p.cli !== p.lastCli ? `<b>改用 ${c.name}</b>（上次用 ${CLI[p.lastCli].name}）` : p.title ? `<b title="${esc(p.title)}">${esc(p.title)}</b>` : '無標題的 session'}</div>
+        <div class="hero-session">${p.cli !== p.lastCli ? `改用 ${c.name}（上次用 ${CLI[p.lastCli].name}）` : ''}${title ? `<b title="${esc(title)}">${esc(title)}</b>` : canResume(p) ? '無標題的 session' : ''}</div>
       </div>
       <div class="hero-act">
         ${canResume(p)
           ? b('resume', main, '接續' + enter) + (c.canPick ? b('pick', '', '歷史對話') : '') + b('new', '', '新開' + I.down, popup)
           : b('new', main, '新開' + enter + I.down, popup)}
+        ${b('open', 'icon', I.folder, 'title="開啟目錄" aria-label="開啟目錄"')}
       </div>
     </div>
-    <div class="prompt">${pathHtml(p.path, '>')}<span class="cmd">${canResume(p) ? c.resume : c.fresh}</span></div>
+    <div class="prompt">${pathHtml(p.path, '>')}<span class="cmd" title="啟動時會加上跳過權限確認的參數">${canResume(p) ? c.resume(session(p).id) : c.fresh}</span></div>
   </section>`;
 }
 
@@ -104,9 +108,13 @@ function renderLast() {
       : '還沒有任何專案。用過 Claude、Codex 或 Antigravity 之後會自動出現在這裡。'}</span>`;
     return;
   }
-  el.innerHTML = `<span>接續上次</span>${cliTab(p, 'hero', -1, 'span')}<b title="${esc(p.path)}">${esc(label(p))}</b>
-    <span class="title">${esc(p.title)}</span><span title="${fullTime(p.lastUsed)}">${when(p.lastUsed)}</span>
-    <button class="btn solid" data-act="resume" data-id="hero" data-k="hero:resume">${canResume(p) ? '接續' : '新開'}<kbd>Enter</kbd></button>`;
+  // 標題跟專案同名時不重複顯示
+  const title = session(p)?.title, time = p.sessions[0].lastUsed;
+  el.innerHTML = `${cliTab(p, 'hero', -1, 'span')}
+    <div class="id"><b title="${esc(p.path)}">${esc(label(p))}</b>
+      <div class="sub">${title && title !== p.name ? `<span class="title" title="${esc(title)}">${esc(title)}</span><span>·</span>` : ''}<span title="${fullTime(time)}">上次使用 ${when(time)}</span></div></div>
+    <button class="btn solid" data-act="resume" data-id="hero" data-k="hero:resume">${canResume(p) ? '接續' : '新開'}<kbd>Enter</kbd></button>
+    <button class="btn icon" data-act="open" data-id="hero" data-k="hero:open" title="開啟目錄" aria-label="開啟目錄">${I.folder}</button>`;
 }
 
 function rowHtml(p) {
@@ -115,23 +123,22 @@ function rowHtml(p) {
 
   const name = `<div class="name" title="${esc(label(p))}"><b>${esc(p.name)}</b>${p.worktree ? `<span class="wt" title="worktree：${esc(p.worktree)}">${I.branch}<span>${esc(p.worktree)}</span></span>` : ''}</div>`;
 
-  let title, sub = when(p.lastUsed), acts = '';
+  let title, sub = when(p.sessions[0].lastUsed), acts = '';
   if (p.isMissing) {
     title = `<div class="title">${I.warn}找不到資料夾</div>`;
   } else {
-    if (p.cli !== p.lastCli) {
-      title = `<div class="title">改用 ${c.name}</div>`;
-      sub = `上次用 ${CLI[p.lastCli].name}，${sub}`;
-    } else {
-      title = p.title ? `<div class="title" title="${esc(p.title)}">${esc(p.title)}</div>` : '<div class="title none">無標題</div>';
-    }
+    const s = session(p);
+    title = !s ? `<div class="title">改用 ${c.name}</div>`
+      : s.title ? `<div class="title" title="${esc(s.title)}">${esc(s.title)}</div>` : '<div class="title none">無標題</div>';
+    if (p.cli !== p.lastCli) sub = `上次用 ${CLI[p.lastCli].name}，${sub}`;
     acts = (canResume(p) ? b('resume', 'go ' + main, '接續') + (c.canPick ? b('pick', 'pick', '歷史對話') : '') : '')
-      + b('new', 'new ' + (canResume(p) ? '' : main), '新開' + I.down, 'aria-haspopup="menu"');
+      + b('new', 'new ' + (canResume(p) ? '' : main), '新開' + I.down, 'aria-haspopup="menu"')
+      + b('open', 'icon', I.folder, `title="開啟目錄" aria-label="開啟 ${esc(label(p))} 的目錄"`);
   }
   return `<div class="row ${sel ? 'sel' : ''} ${p.isMissing ? 'gone' : ''}" role="row" id="row-${p.id}" data-row="${p.id}" aria-selected="${sel}">
     <div class="c-cli" role="gridcell">${cliTab(p, p.id, tab, p.isMissing ? 'span' : 'button')}</div>
     <div class="c-id" role="gridcell">${name}<div class="sub">${pathHtml(p.path)}</div></div>
-    <div class="c-sess" role="gridcell">${title}<div class="sub" title="${fullTime(p.lastUsed)}">${sub}</div></div>
+    <div class="c-sess" role="gridcell">${title}<div class="sub" title="${fullTime(p.sessions[0].lastUsed)}">${sub}</div></div>
     <div class="c-act" role="gridcell">${acts}</div></div>`;
 }
 
@@ -152,9 +159,15 @@ function renderList() {
   }
 }
 
+// 搜尋中 Enter 應該打開搜尋結果，不是「接續上次」；沒有結果時也不可以誤開
+function defaultSel() {
+  const ord = order(), rows = ord.filter(id => id !== 'hero');
+  return (S.q ? rows.find(id => !find(id).isMissing) ?? rows[0] : ord[0]) ?? null;
+}
+
 function render({ scroll = false } = {}) {
   const ord = order();
-  if (!ord.includes(S.sel)) S.sel = (S.q ? ord.find(id => id !== 'hero') : ord[0]) ?? null;
+  if (!ord.includes(S.sel)) S.sel = defaultSel();
   const key = document.activeElement?.dataset?.k;
   document.body.dataset.mode = S.mode;
   renderHero(); renderLast(); renderList();
@@ -192,19 +205,23 @@ function setMode(mode) {
 
 /* ---------- 提示 ---------- */
 let toastTimer;
-function note(text) {
+function note(text, isError = false) {
   clearTimeout(toastTimer);
-  $('#toasts').innerHTML = `<div class="toast term"><span>${esc(text)}</span><button class="btn" data-act="toast-close">關閉</button></div>`;
-  toastTimer = setTimeout(closeToast, 4000);
+  $('#toasts').innerHTML = `<div class="toast term"${isError ? ' role="alert"' : ''}><span>${esc(text)}</span><button class="btn" data-act="toast-close">關閉</button></div>`;
+  if (!isError) toastTimer = setTimeout(closeToast, 4000);      // 錯誤留到使用者關掉或做別的事
   if (S.sel !== 'hero') document.getElementById('row-' + S.sel)?.scrollIntoView({ block: 'nearest' });
 }
 function closeToast() { clearTimeout(toastTimer); $('#toasts').innerHTML = ''; }
 
 /* ---------- 動作 ---------- */
-// TODO: 1B 在這裡把專案、CLI 與動作交給 C# 外殼，由它開 Windows Terminal 新分頁
-function launch(p, action) {
-  if (p.isMissing) return note(`無法啟動：找不到 ${label(p)} 的資料夾`);
-  note(`「${action}」要到 1B 才會接上，目前還不會啟動 CLI`);
+// 交給外殼開 Windows Terminal 新分頁；等它回覆 launched 之前不再送，避免連按開出兩個
+let isLaunching = false;
+function launch(p, action, cli = p.cli) {
+  if (p.isMissing) return note(`無法啟動：找不到 ${label(p)} 的資料夾`, true);
+  if (isLaunching) return;
+  isLaunching = true;
+  closeToast();
+  chrome.webview.postMessage({ type: 'launch', cli, action, path: p.path, sessionId: action === 'resume' ? session(p).id : null });
 }
 function primary(id) {
   const p = find(id);
@@ -213,7 +230,7 @@ function primary(id) {
     if (S.mode === 'compact') return setMode('full');   // 精簡畫面放不下選單，展開後再選
     return openNewMenu(id);
   }
-  launch(p, '接續');
+  launch(p, 'resume');
 }
 const swatch = k => `<span class="swatch cli-${k}"></span>`;
 const trigger = (id, act) => document.querySelector(`[data-k="${id}:${act}"]`);
@@ -221,13 +238,14 @@ const trigger = (id, act) => document.querySelector(`[data-k="${id}:${act}"]`);
 function openNewMenu(id) {
   const p = find(id);
   openMenu(trigger(id, 'new'), '用哪個 CLI 開新的 session', Object.keys(CLI).map(k => ({
-    html: `${swatch(k)}${CLI[k].name}<span class="note code">${CLI[k].fresh}</span>`, run: () => launch(p, '新開'),
+    html: `${swatch(k)}${CLI[k].name}<span class="note code">${CLI[k].fresh}</span>`, run: () => launch(p, 'new', k),
   })), p.cli);
 }
 
 const actions = {
   resume: (p, id) => primary(id),
-  pick: p => launch(p, '歷史對話'),
+  pick: p => launch(p, 'pick'),
+  open: p => chrome.webview.postMessage({ type: 'openFolder', path: p.path }),
   new: (p, id) => openNewMenu(id),
   cli: (p, id) => openMenu(trigger(id, 'cli'), '這個專案改用', Object.keys(CLI).map(k => ({
     html: `${swatch(k)}${CLI[k].name}${k === p.lastCli ? '<span class="note">上次使用</span>' : ''}`, checked: k === p.cli,
@@ -248,9 +266,7 @@ function setQuery(v) {
   // 因打字才展開的，清空就縮回；自己展開的維持展開
   if (S.q && S.mode === 'compact') S.mode = 'search';
   else if (!S.q && S.mode === 'search') { S.mode = 'compact'; closeToast(); }
-  const rows = order().filter(id => id !== 'hero');
-  // 搜尋中 Enter 應該打開搜尋結果，不是「接續上次」；沒有結果時也不可以誤開
-  S.sel = S.q ? (rows.find(id => !find(id).isMissing) ?? rows[0] ?? null) : 'hero';
+  S.sel = defaultSel();
   render({ scroll: true });
 }
 
@@ -329,7 +345,7 @@ document.addEventListener('keydown', e => {
     q.focus({ preventScroll: true });
     render({ scroll: true });
   } else if (e.key === 'Enter') {
-    if (e.target.closest?.('button')) return;      // 焦點在按鈕上就按那顆按鈕
+    if (e.target.closest?.('button, .options')) return;      // 焦點在按鈕上就按那顆按鈕
     e.preventDefault();
     if (!e.repeat && S.sel) primary(S.sel);
   } else if (e.key === 'Escape') {
@@ -341,19 +357,49 @@ document.addEventListener('keydown', e => {
   }
 });
 
+// 勾選項的 id 就是傳給外殼的訊息種類
+$('.options').addEventListener('change', e => {
+  chrome.webview.postMessage({ type: e.target.id, value: e.target.checked });
+  $('#q').focus();
+});
+
 /* ---------- 與 C# 外殼溝通 ---------- */
-// 網頁送出 ready，外殼掃描完成後回傳 projects；使用者直接拉高或最大化視窗時，外殼會送 expand
-chrome.webview.addEventListener('message', e => {
-  if (e.data.type === 'expand') { sentExpanded = true; if (S.mode === 'compact') setMode('full'); return; }
-  const { projects, failedClis } = e.data;
+// 重新掃描時沿用同一個物件與 id：正在打的字、選取、選好的 CLI 與開著的選單都不受影響
+let lastId = 0;
+function updateProjects(projects, failedClis) {
+  const old = new Map(all().map(p => [p.path.toLowerCase(), p]));
+  S.projects = projects.map(n => {
+    const o = old.get(n.path.toLowerCase()) ?? { id: 'p' + ++lastId }, lastCli = n.sessions[0].cli;
+    return Object.assign(o, n, { lastCli, cli: o.cli && o.cli !== o.lastCli ? o.cli : lastCli });
+  });
   S.failedClis = failedClis;
-  S.projects = projects.map((p, i) => ({ ...p, id: 'p' + i, cli: p.lastCli }));
   const alert = $('#alert');
   alert.hidden = !failedClis.length;
   alert.innerHTML = `${I.warn}<span>讀不到 ${failedClis.map(k => CLI[k].name).join('、')} 的記錄，只有用它開過的專案不會出現在清單裡。原因記在 %LOCALAPPDATA%\\MCW\\AgentDesk\\Log。</span>`;
-  setQuery($('#q').value);                         // 掃描期間可能已經先打了字
-});
+  render();
+}
 
+const onMessage = {
+  projects: m => updateProjects(m.projects, m.failedClis),
+  settings: m => { for (const id of ['minimizeAfterLaunch', 'alwaysOnTop']) $('#' + id).checked = m[id]; },
+  // 從系統匣叫出：回到剛開啟的樣子
+  reset: () => { closeMenu(); S.q = $('#q').value = ''; $('#list').scrollTop = 0; setMode('compact'); $('#q').focus(); },
+  // 使用者直接拉高或最大化視窗
+  expand: () => { sentExpanded = true; if (S.mode === 'compact') setMode('full'); },
+  launched: m => { isLaunching = false; m.error ? note(m.error, true) : note('已在 Windows Terminal 開新分頁'); },
+  error: m => note(m.text, true),
+};
+chrome.webview.addEventListener('message', e => onMessage[e.data.type](e.data));
+
+// 標題列要跟網頁背景同色，顏色以 CSS 為準
+const darkQuery = matchMedia('(prefers-color-scheme: dark)');
+function syncTheme() {
+  const background = getComputedStyle(document.body).backgroundColor.match(/\d+/g).slice(0, 3).map(Number);
+  chrome.webview.postMessage({ type: 'theme', background, isDark: darkQuery.matches });
+}
+darkQuery.addEventListener('change', syncTheme);
+
+syncTheme();
 render();
 $('#q').focus();
 chrome.webview.postMessage({ type: 'ready' });

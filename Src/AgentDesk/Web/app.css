@@ -26,6 +26,7 @@ body {
   background: var(--bg); color: var(--ink);
   font: 14px/1.45 var(--ui);
   user-select: none;
+  overflow: hidden;     /* 換到縮放比例不同的螢幕時，視窗會比內容矮 1px；要捲動的是 .app 與 .list */
 }
 button, input { font: inherit; color: inherit; }
 button { cursor: pointer; }
@@ -40,7 +41,7 @@ svg { display: block; flex: none; }
 .app {
   flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none;   /* 展開的瞬間視窗還很矮，捲軸會閃一下 */
   display: flex; flex-direction: column;
-  padding: 16px 20px 0;
+  padding: 4px 20px 0;      /* 上方緊接著同色的標題列，不用再留白 */
 }
 
 /* ---- 按鈕 ---- */
@@ -62,6 +63,8 @@ svg { display: block; flex: none; }
   background: color-mix(in srgb, var(--cli) 13%, transparent);
   color: var(--cli); font-size: 13px; font-weight: 600;
 }
+.btn.icon { width: 28px; padding: 0; color: var(--muted); }
+.btn.icon:hover { color: var(--ink); }
 button.cli:hover { background: color-mix(in srgb, var(--cli) 24%, transparent); }
 
 /* ---- 接續上次 ---- */
@@ -123,16 +126,24 @@ kbd {
    compact：只有搜尋框與「接續上次」一行，視窗高度跟著內容走
    search ：因打字而展開，搜尋框留在原位，下面是結果
    full   ：完整清單 */
-[data-mode="compact"] .app { flex: none; overflow: visible; padding-bottom: 12px; }
-body[data-mode="compact"] .list { display: none; }
+[data-mode="compact"] .app { flex: none; overflow: visible; padding: 4px 20px 12px; }   /* 左右跟展開後一致，搜尋框才不會移動 */
+body[data-mode="compact"] .list, [data-mode="compact"] .options { display: none; }
 [data-mode="compact"] .tools, [data-mode="search"] .tools { padding-top: 0; }
 [data-mode="compact"] .search, [data-mode="search"] .search { max-width: none; }
 [data-mode="compact"] .keys, [data-mode="search"] .keys { display: none; }
-.last { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 2px 0 10px; white-space: nowrap; color: var(--muted); }
+/* 用同一個底色把整筆包起來，才看得出是一個專案，不是好幾個獨立的東西 */
+.last {
+  display: flex; align-items: center; gap: 12px;
+  min-height: 56px; margin: 4px 2px 0; padding: 8px 8px 8px 12px;
+  background: var(--raised); border-radius: 8px; color: var(--muted);
+}
 .last > * { flex: none; }
-.last b { flex: 0 1 auto; min-width: 5ch; overflow: hidden; text-overflow: ellipsis; color: var(--ink); font-size: 15px; font-weight: 600; }
-.last .title { flex: 1 1 0; min-width: 0; }
-.last .msg { flex: 1; white-space: normal; }
+.last .id { flex: 1; min-width: 0; white-space: nowrap; }
+.last b { display: block; overflow: hidden; text-overflow: ellipsis; color: var(--ink); font-size: 15px; font-weight: 600; }
+.last .sub { display: flex; gap: 6px; }
+.last .sub > * { flex: none; }
+.last .sub .title { flex: 0 1 auto; min-width: 0; }
+.last .msg { flex: 1; }
 
 /* 某個 CLI 的記錄整個讀不到 */
 .alert {
@@ -162,11 +173,15 @@ body[data-mode="compact"] .list { display: none; }
 .sub { font-size: 12.5px; color: var(--muted); }
 .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .title.none { color: var(--muted); }
-.c-act { display: grid; grid-template-columns: 54px 80px 64px; gap: 2px; align-items: center; }
-.c-act .go { grid-column: 1; padding: 0 6px; } .c-act .pick { grid-column: 2; padding: 0 6px; } .c-act .new { grid-column: 3; padding: 0 6px; }
+.c-act { display: grid; grid-template-columns: 54px 80px 64px 28px; gap: 2px; align-items: center; }
+.c-act .go { grid-column: 1; padding: 0 6px; } .c-act .pick { grid-column: 2; padding: 0 6px; } .c-act .new { grid-column: 3; padding: 0 6px; } .c-act .icon { grid-column: 4; }
 .row.gone .name b { font-weight: 400; color: var(--muted); text-decoration: line-through; }
 .row.gone .title { display: flex; align-items: center; gap: 5px; }
 .gone .cli { border-top-style: dashed; background: none; color: var(--muted); }
+
+.options { flex: none; display: flex; font-size: 13px; color: var(--muted); }
+.options label { display: flex; align-items: center; gap: 6px; padding: 8px 12px 10px; cursor: pointer; }
+.options input { margin: 0; accent-color: var(--muted); }
 
 .blank { padding: 36px 10px; max-width: 34em; user-select: text; }
 .blank strong { display: block; font-size: 17px; font-weight: 600; margin-bottom: 4px; overflow-wrap: anywhere; }
