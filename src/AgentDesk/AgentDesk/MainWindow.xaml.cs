@@ -55,7 +55,7 @@ namespace AgentDesk
         public MainWindow()
         {
             InitializeComponent();
-            Topmost = _settings.AlwaysOnTop;
+            UpdateTopmost();
         }
         #endregion
 
@@ -81,9 +81,13 @@ namespace AgentDesk
         #endregion
 
         #region Member Function : Layout
+        // 展開後視窗很大，一直在最上層會擋住別的視窗，所以只有精簡畫面才維持
+        private void UpdateTopmost() => Topmost = _settings.AlwaysOnTop && !_isExpanded;
+
         private void Expand()
         {
             _isExpanded = true;
+            UpdateTopmost();
             _compactBounds = GetBounds();
             Place(_compactBounds.Left, _compactBounds.Top, _expandedWidth, _expandedHeight);
             _expandedBounds = GetBounds();
@@ -102,6 +106,7 @@ namespace AgentDesk
             }
 
             _isExpanded = false;
+            UpdateTopmost();
             MinHeight = 0;
             NativeRect rect = GetBounds();
             Place(
@@ -342,6 +347,7 @@ namespace AgentDesk
             }
 
             _isExpanded = true;
+            UpdateTopmost();
             _compactBounds = _expandedBounds = GetBounds();
             PostToWeb(new { Type = "expand" });
         }
@@ -387,7 +393,8 @@ namespace AgentDesk
                         break;
 
                     case "alwaysOnTop":
-                        Topmost = _settings.AlwaysOnTop = doc.RootElement.GetProperty("value").GetBoolean();
+                        _settings.AlwaysOnTop = doc.RootElement.GetProperty("value").GetBoolean();
+                        UpdateTopmost();
                         SaveSettings();
                         break;
 

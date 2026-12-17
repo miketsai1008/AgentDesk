@@ -11,7 +11,7 @@ namespace AgentDesk
         /// <summary>成功啟動 CLI 後把視窗收到系統匣。</summary>
         public bool MinimizeAfterLaunch { get; set; } = true;
 
-        /// <summary>視窗維持在其他視窗上面。</summary>
+        /// <summary>精簡畫面維持在其他視窗上面；展開後不受影響。</summary>
         public bool AlwaysOnTop { get; set; }
 
         private static string FilePath => Path.Combine(AppLog.AppDataDir, "settings.json");
