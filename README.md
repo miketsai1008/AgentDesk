@@ -42,7 +42,7 @@
 在專案根目錄執行：
 
 ```powershell
-dotnet run --project Src/AgentDesk -c Release
+dotnet run --project src/AgentDesk/AgentDesk -c Release
 ```
 
 用瀏覽器開啟 `prototype/index.html`，可以操作畫面原型。原型使用範例資料，只會顯示將執行的指令，不會真的啟動 CLI。
