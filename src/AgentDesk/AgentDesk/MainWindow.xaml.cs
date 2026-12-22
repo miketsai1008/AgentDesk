@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -27,6 +28,7 @@ namespace AgentDesk
         // .example 是保留網域，不會真的去查 DNS
         private const string WebHost = "agentdesk.example";
         private const double DefaultExpandedWidth = 920;
+        private const string DevVersion = "0.0.0-dev";     // 與 AgentDesk.csproj 的 Version 相同
         private const double DefaultExpandedHeight = 680;
         private const double MinExpandedHeight = 420;       // 比這個矮就回到精簡畫面
 
@@ -49,6 +51,7 @@ namespace AgentDesk
         private bool _isExpanded;
         private bool _isDragging;       // 使用者正在拖曳視窗或邊框
         private double _compactHeight = double.PositiveInfinity;    // 網頁回報之前還不知道
+        private double _compactContentHeight = double.NaN;
         private double _compactWidth;
         private double _expandedWidth = DefaultExpandedWidth;
         private double _expandedHeight = DefaultExpandedHeight;
@@ -62,7 +65,17 @@ namespace AgentDesk
         public MainWindow()
         {
             InitializeComponent();
+            Title = $"AgentDesk {GetVersionLabel()}";
             UpdateTopmost();
+        }
+        #endregion
+
+        #region Member Function : Version
+        // 打 tag 發佈時才會帶入版本號（見 tools/Publish-Prod.ps1），沒帶的就是開發版；+ 後面是 commit，不顯示
+        private static string GetVersionLabel()
+        {
+            string version = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
+            return version == DevVersion ? "開發版" : $"v{version}";
         }
         #endregion
 
@@ -75,6 +88,7 @@ namespace AgentDesk
                 WindowState = WindowState.Normal;
             Activate();
             WebMain.Focus();
+            UpdateCompactSize();    // 藏起來的期間大小可能沒跟上，叫出時重新對一次
             PostToWeb(new { Type = "reset" });
             _ = ScanAsync();
         }
@@ -168,9 +182,21 @@ namespace AgentDesk
 
         private void SetCompactHeight(double contentHeight)
         {
-            double height = contentHeight + ActualHeight - WebMain.ActualHeight;    // 加上標題列與邊框
-            if (Math.Abs(height - _compactHeight) < 0.5)
+            _compactContentHeight = contentHeight;
+            UpdateCompactSize();
+        }
+
+        // 標題列與邊框的高度直接問視窗；WPF 的 ActualHeight 在視窗藏起來或剛改大小時可能還沒更新，算出來會少幾 px，內容被切掉
+        private void UpdateCompactSize()
+        {
+            if (double.IsNaN(_compactContentHeight) || WindowState == WindowState.Minimized)
                 return;
+
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            GetWindowRect(hwnd, out NativeRect window);
+            GetClientRect(hwnd, out NativeRect client);
+            double frame = (window.Bottom - window.Top - (client.Bottom - client.Top)) / VisualTreeHelper.GetDpi(this).DpiScaleY;
+            double height = _compactContentHeight + frame;
 
             _compactHeight = height;
             if (_isExpanded)
@@ -624,6 +650,9 @@ namespace AgentDesk
 
         [DllImport("user32.dll")]
         private static extern bool GetWindowRect(IntPtr hwnd, out NativeRect rect);
+
+        [DllImport("user32.dll")]
+        private static extern bool GetClientRect(IntPtr hwnd, out NativeRect rect);
 
         [DllImport("user32.dll")]
         private static extern bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, int width, int height, uint flags);

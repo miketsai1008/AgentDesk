@@ -8,6 +8,8 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationIcon>AgentDesk.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- 開發版的版本號；打 tag 發佈時由 tools/Publish-Prod.ps1 以 -p:Version 帶入正式版本 -->
+    <Version>0.0.0-dev</Version>
     <!-- WinForms 只用來顯示系統匣圖示；DPI 仍由 app.manifest 設定 -->
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
   </PropertyGroup>
