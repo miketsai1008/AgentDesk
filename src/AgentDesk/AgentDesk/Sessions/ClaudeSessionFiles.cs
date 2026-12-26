@@ -19,6 +19,8 @@ namespace AgentDesk.Sessions
     public static class ClaudeSessionFiles
     {
         #region Define Field
+        private const string WaitingStatus = "waiting";
+
         // procStart 與 GetProcessTimes 實測完全相同；放寬到 1 秒，萬一改成較粗的單位也認得
         private const long ProcStartTolerance = TimeSpan.TicksPerSecond;
         private static readonly TimeSpan StartedAtTolerance = TimeSpan.FromSeconds(1);
@@ -50,7 +52,7 @@ namespace AgentDesk.Sessions
                     continue;
 
                 DateTimeOffset since = file.StatusSince ?? file.StartedAt ?? DateTimeOffset.FromFileTime(created!.Value);
-                sessions.Add(new RunningSession(file.Pid, EmCli.Claude, file.Cwd, file.Name, file.SessionId, ToStatus(file.Status), since));
+                sessions.Add(new RunningSession(file.Pid, EmCli.Claude, file.Cwd, file.Name, file.SessionId, ToStatus(file.Status), since) { NeedsReply = file.Status == WaitingStatus });
             }
             return sessions;
         }
@@ -136,7 +138,7 @@ namespace AgentDesk.Sessions
             return false;
         }
 
-        /// <summary>只認得 busy 與 idle，其他值（將來新增的狀態）當作不明，不猜。</summary>
+        /// <summary>只認得 busy、shell、idle 與 waiting，其他值（將來新增的狀態）當作不明，不猜。</summary>
         public static EmRunStatus ToStatus(string? status)
         {
             return status switch
@@ -144,6 +146,7 @@ namespace AgentDesk.Sessions
                 "busy" => EmRunStatus.Busy,
                 "shell" => EmRunStatus.Busy,      // 正在執行 shell 指令，還沒做完
                 "idle" => EmRunStatus.Idle,
+                WaitingStatus => EmRunStatus.Idle,    // 停在選擇題、權限或計畫確認，要使用者回覆才會繼續
                 _ => EmRunStatus.Unknown,
             };
         }

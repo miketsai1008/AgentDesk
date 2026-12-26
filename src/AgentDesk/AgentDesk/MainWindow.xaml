@@ -4,6 +4,7 @@
         xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
         Width="640" Height="155" MinWidth="480"
         Title="AgentDesk" Icon="AgentDesk.ico" WindowStartupLocation="CenterScreen"
-        SourceInitialized="Window_SourceInitialized" Loaded="Window_Loaded" SizeChanged="Window_SizeChanged" StateChanged="Window_StateChanged">
+        SourceInitialized="Window_SourceInitialized" Loaded="Window_Loaded" SizeChanged="Window_SizeChanged" StateChanged="Window_StateChanged"
+        Closed="Window_Closed">
     <wv2:WebView2 x:Name="WebMain" DefaultBackgroundColor="Transparent" />
 </Window>

@@ -221,7 +221,7 @@ function renderRun() {
       : items.map((r, i) => `<div class="np-row ${r.status} ${i === sel ? 'sel' : ''}" role="option" aria-selected="${i === sel}" aria-disabled="${!r.canFocus}" data-run="${i}"
         title="${r.canFocus ? esc(r.path) : '不是在 Windows Terminal 裡執行，無法切換過去'}"><span class="rp-mark">${RUN_STATUS[r.status].mark}</span><span class="cli cli-${r.cli}">${CLI[r.cli].name}</span>
         <b class="rp-name">${esc(runName(r))}</b><span class="np-note">${esc(r.title)}</span><span class="rp-time">${RUN_STATUS[r.status].text} ${elapsed(r.since)}</span></div>`).join('')}</div>
-    <div class="np-foot"><div class="np-keys" aria-hidden="true"><span><kbd>Enter</kbd>切換過去</span><span><kbd>↑</kbd><kbd>↓</kbd>選擇</span><span><kbd>Esc</kbd>返回</span></div></div>`;
+    <div class="np-foot"><div class="np-keys" aria-hidden="true"><span><kbd>Enter</kbd>或點兩下　切換過去</span><span><kbd>↑</kbd><kbd>↓</kbd>選擇</span><span><kbd>Esc</kbd>返回</span></div></div>`;
 }
 
 const MISSING = `<div class="title">${I.warn}找不到資料夾</div>`, NO_SESSION = '<div class="title none">還沒有 session</div>';
@@ -318,6 +318,9 @@ function render({ scroll = false } = {}) {
   document.body.dataset.mode = S.mode;
   renderHero(); renderRunbar(); renderLast(); renderNew(); renderRun(); renderFilters(); renderList();
   $('#open-new').setAttribute('aria-expanded', NP.isOpen);
+  const isArkShown = !!S.settings?.isArkShown;
+  $('#toggle-ark').setAttribute('aria-pressed', isArkShown);
+  $('#toggle-ark').title = isArkShown ? '隱藏方舟' : '顯示方舟：在桌面上看執行中的 session';
   const isExpanded = S.mode !== 'compact', t = $('#toggle');
   t.innerHTML = (isExpanded ? '縮回' : '全部專案') + I.down;
   t.title = isExpanded ? '縮回精簡畫面（Esc）' : '展開全部專案（↓）';
@@ -488,7 +491,7 @@ function closeRun(refocus) {
   if (refocus) $('#q').focus({ preventScroll: true });
 }
 // 交給外殼切到那個分頁；等它回覆 focused 之前不再送
-let isFocusing = false;
+let isFocusing = false, runClick = {};
 function focusRun() {
   const r = RUN.items[runIndex()];
   if (!r) return;
@@ -625,6 +628,7 @@ const actions = {
     $('#q').focus();
   },
   'toast-close': closeToast,
+  ark: () => { chrome.webview.postMessage({ type: 'toggleArk' }); $('#q').focus({ preventScroll: true }); },
   newSession: () => NP.isOpen ? closeNew(true) : openNew(),
   running: () => RUN.isOpen ? closeRun(true) : openRun(),
   npOpen: () => NP.pick ? runPick() : openCandidate(),
@@ -702,10 +706,16 @@ document.addEventListener('click', e => {
     if (e.target.closest('#newpanel') && !e.target.closest('[data-act]')) return $('#newpanel').focus({ preventScroll: true });
     if (!e.target.closest('#newpanel, #open-new')) closeNew();
   }
-  // 執行中的畫面：點一下選取，點外面就關掉
+  // 執行中的畫面：點一下選取、點兩下切過去，點外面就關掉。
+  // 清單每次輪詢都會重畫，瀏覽器的 dblclick 會因為元素換掉而落空，所以自己用時間判斷雙擊
   if (RUN.isOpen) {
     const rr = e.target.closest('[data-run]');
-    if (rr) { RUN.selId = RUN.items[+rr.dataset.run]?.id ?? RUN.selId; render(); return $('#runpanel').focus({ preventScroll: true }); }
+    if (rr) {
+      const id = RUN.items[+rr.dataset.run]?.id, isDouble = id === runClick.id && e.timeStamp - runClick.at < 500;
+      runClick = isDouble ? {} : { id, at: e.timeStamp };
+      RUN.selId = id ?? RUN.selId; render(); $('#runpanel').focus({ preventScroll: true });
+      return isDouble ? focusRun() : undefined;
+    }
     if (e.target.closest('#runpanel')) return $('#runpanel').focus({ preventScroll: true });
     closeRun();
   }
@@ -718,7 +728,6 @@ document.addEventListener('click', e => {
 // 按下時就重畫會讓 click 落空，所以選取在 click 才處理；雙擊整列等於接續
 document.addEventListener('dblclick', e => {
   if (e.target.closest('[data-np]')) return openCandidate();
-  if (e.target.closest('[data-run]')) return focusRun();
   const row = e.target.closest('[data-row]');
   if (row && !e.target.closest('button, input')) primary(row.dataset.row);
 });

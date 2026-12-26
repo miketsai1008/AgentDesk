@@ -11,6 +11,8 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
+using AgentDesk.Ark;
 using AgentDesk.Launching;
 using AgentDesk.Scanning;
 using AgentDesk.Sessions;
@@ -47,6 +49,10 @@ namespace AgentDesk
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "sessions"),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex", "sessions"));
 
+        private CoreWebView2Environment? _environment;      // 方舟共用同一個，才不會多開一組瀏覽器程序
+        private ArkWindow? _ark;
+        private readonly ArkVisibility _arkVisibility;
+        private readonly DispatcherTimer _arkTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };      // 方舟顯示期間，看 session 是不是都結束了
         private ScanResult? _scanResult;
         private HashSet<string> _missingPaths = new HashSet<string>();      // 手動加入、但資料夾已經不在的
         private bool _isScanning;
@@ -74,7 +80,13 @@ namespace AgentDesk
             InitializeComponent();
             Title = $"AgentDesk {GetVersionLabel()}";
             UpdateTopmost();
-            _monitor.Changed += _ => Dispatcher.BeginInvoke(PostRunning);
+            _arkVisibility = new ArkVisibility(_settings.Ark.AutoShow);
+            _arkTimer.Tick += (_, _) => UpdateArk();
+            _monitor.Changed += _ => Dispatcher.BeginInvoke(() =>
+            {
+                PostRunning();
+                UpdateArk();
+            });
         }
         #endregion
 
@@ -102,14 +114,65 @@ namespace AgentDesk
             _monitor.Start();
         }
 
-        // 看不見時不必知道 session 的狀態，停止輪詢；叫出時 Start 會立刻列一次
         private void HideToTray()
         {
             WindowState = WindowState.Normal;
             Hide();
-            _monitor.Stop();
+            UpdateMonitor();
             _hotkeyExplorer = IntPtr.Zero;
             PostToWeb(new { Type = "reset" });      // 趁看不見時先縮回，叫出來才不會閃一下
+        }
+        #endregion
+
+        #region Member Function : Ark
+        public bool IsArkShown => _ark != null;
+
+        /// <summary>手動顯示或隱藏方舟，只管這一次；自動顯示開著時，有新的 session 會再出現。</summary>
+        public void ToggleArk()
+        {
+            _arkVisibility.Toggle();
+            ApplyArk();
+        }
+
+        private void UpdateArk()
+        {
+            _arkVisibility.Update(_monitor.Current.Select(s => s.Pid).ToList(), DateTimeOffset.Now);
+            ApplyArk();
+        }
+
+        private void ApplyArk()
+        {
+            if (_environment == null)
+                return;     // 剛啟動，畫面元件準備好之後會再來一次
+
+            if (_arkVisibility.IsShown && _ark == null)
+            {
+                _ark = new ArkWindow(_settings.Ark, _environment, _monitor, FindTitle, SwitchToAsync);
+                _ark.SettingsChanged += SaveSettings;
+                _ark.HideRequested += ToggleArk;
+                _ark.Closed += Ark_Closed;
+                _ark.Show();
+                _arkTimer.Start();
+            }
+            else if (!_arkVisibility.IsShown && _ark != null)
+            {
+                _ark.Close();
+            }
+            else
+            {
+                return;
+            }
+            UpdateMonitor();
+            PostSettings();     // 按鈕要反映現在的樣子
+        }
+
+        // 主視窗看不見時，方舟還要用；方舟沒顯示也不會自動顯示就停止。再開始時會立刻列一次
+        private void UpdateMonitor()
+        {
+            if (IsVisible || _ark != null || _settings.Ark.AutoShow)
+                _monitor.Start();
+            else
+                _monitor.Stop();
         }
         #endregion
 
@@ -314,7 +377,7 @@ namespace AgentDesk
 
         private void PostSettings()
         {
-            PostToWeb(new { Type = "settings", _settings.MinimizeAfterLaunch, _settings.OpenInNewWindow, _settings.AlwaysOnTop, _settings.Hotkey, _settings.Theme });
+            PostToWeb(new { Type = "settings", _settings.MinimizeAfterLaunch, _settings.OpenInNewWindow, _settings.AlwaysOnTop, _settings.Hotkey, _settings.Theme, AutoShowArk = _settings.Ark.AutoShow, IsArkShown });
         }
 
         private async Task ScanAsync()
@@ -353,6 +416,7 @@ namespace AgentDesk
             if (_projects.TakeWarning() is string warning)
                 PostToWeb(new { Type = "error", Text = warning });
             PostRunning();      // 沒有名稱的 session 用掃描到的對話標題，清單更新後標題可能也變了
+            _ark?.PostSessions();
         }
 
         // 路徑與專案清單用同樣的寫法，網頁才比對得到是哪個專案
@@ -517,9 +581,20 @@ namespace AgentDesk
                 HideToTray();
         }
 
-        // 選分頁在背景做（Windows Terminal 沒回應時才不會卡住畫面），叫到前景要在使用者點擊的這條執行緒上做。
         // 成功後比照啟動 CLI，依設定收到系統匣
         private async Task FocusSessionAsync(int pid)
+        {
+            string? error = await SwitchToAsync(pid);
+            PostToWeb(new { Type = "focused", Error = error });
+            if (error == null && _settings.MinimizeAfterLaunch)
+                HideToTray();
+        }
+
+        /// <summary>
+        /// 切到 session 的終端機分頁，成功時回傳 null，失敗時回傳要顯示的原因。
+        /// 選分頁在背景做（Windows Terminal 沒回應時才不會卡住畫面），叫到前景要在使用者點擊的這條執行緒上做。
+        /// </summary>
+        private async Task<string?> SwitchToAsync(int pid)
         {
             RunningSession? session = _monitor.Current.FirstOrDefault(s => s.Pid == pid);
             TerminalTab? tab = session?.Terminal;
@@ -558,9 +633,7 @@ namespace AgentDesk
                 }
             }
 
-            PostToWeb(new { Type = "focused", Error = error });
-            if (error == null && _settings.MinimizeAfterLaunch)
-                HideToTray();
+            return error;
         }
 
         private void OpenFolder(string path)
@@ -616,8 +689,8 @@ namespace AgentDesk
             _monitor.Start();
             try
             {
-                CoreWebView2Environment env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(AppLog.AppDataDir, "WebView2"));
-                await WebMain.EnsureCoreWebView2Async(env);
+                CoreWebView2Environment environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(AppLog.AppDataDir, "WebView2"));
+                await WebMain.EnsureCoreWebView2Async(environment);
 
                 CoreWebView2 core = WebMain.CoreWebView2;
                 core.Settings.AreDefaultContextMenusEnabled = false;
@@ -628,6 +701,9 @@ namespace AgentDesk
                     WebHost, Path.Combine(AppContext.BaseDirectory, "Web"), CoreWebView2HostResourceAccessKind.Deny);
                 core.WebMessageReceived += WebMain_WebMessageReceived;
                 core.Navigate($"https://{WebHost}/index.html");
+
+                _environment = environment;
+                UpdateArk();
             }
             catch (Exception ex)
             {
@@ -636,6 +712,20 @@ namespace AgentDesk
                     MessageBoxButton.OK, MessageBoxImage.Error);
                 Close();
             }
+        }
+
+        // 結束程式時方舟跟著關
+        private void Window_Closed(object? sender, EventArgs e)
+        {
+            _isWebReady = false;
+            _ark?.Close();
+            _monitor.Stop();
+        }
+
+        private void Ark_Closed(object? sender, EventArgs e)
+        {
+            _ark = null;
+            _arkTimer.Stop();
         }
 
         // 精簡畫面被使用者拉高或最大化時，直接展開成完整清單，不留一塊空白
@@ -743,6 +833,16 @@ namespace AgentDesk
                         ApplyTheme();
                         SaveSettings();
                         PostSettings();
+                        break;
+
+                    case "autoShowArk":
+                        _settings.Ark.AutoShow = _arkVisibility.IsAutoShow = doc.RootElement.GetProperty("value").GetBoolean();
+                        UpdateArk();
+                        SaveSettings();
+                        break;
+
+                    case "toggleArk":
+                        ToggleArk();
                         break;
 
                     case "hide":

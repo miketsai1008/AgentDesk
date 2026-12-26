@@ -120,7 +120,8 @@ kbd {
 .keys kbd { margin-right: 4px; }
 
 .add, .add[hidden] + .toggle { margin-left: auto; }
-#open-settings, #open-new { font: 16px/1 "Segoe Fluent Icons", "Segoe MDL2 Assets"; }      /* Windows 內建的齒輪與＋ */
+#open-settings, #open-new, #toggle-ark { font: 16px/1 "Segoe Fluent Icons", "Segoe MDL2 Assets"; }      /* Windows 內建的齒輪、＋與船 */
+#toggle-ark[aria-pressed="true"] { color: var(--ink); background: color-mix(in srgb, var(--ink) 11%, transparent); }
 .toggle { color: var(--muted); }
 .toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
 

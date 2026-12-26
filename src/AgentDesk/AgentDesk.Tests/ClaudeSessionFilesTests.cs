@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using AgentDesk.Sessions;
 using Xunit;
 
@@ -62,11 +63,36 @@ namespace AgentDesk.Tests
         [InlineData("busy", EmRunStatus.Busy)]
         [InlineData("idle", EmRunStatus.Idle)]
         [InlineData("shell", EmRunStatus.Busy)]      // 正在跑 shell 指令也算還沒做完
+        [InlineData("waiting", EmRunStatus.Idle)]    // 停在選擇題或權限確認，最需要顯示成「等你」
         [InlineData("compacting", EmRunStatus.Unknown)]
         [InlineData(null, EmRunStatus.Unknown)]
         public void Status_OnlyKnownValuesAreTrusted(string? status, EmRunStatus expected)
         {
             Assert.Equal(expected, ClaudeSessionFiles.ToStatus(status));
+        }
+        #endregion
+
+        #region Read
+        // 「等你」分成 CLI 明確說在等，和只是停下來（可能做完了）；方舟靠這個決定要不要一直舉紅旗
+        [Theory]
+        [InlineData("waiting", true)]
+        [InlineData("idle", false)]
+        [InlineData("busy", false)]
+        public void NeedsReply_OnlyWhenCliSaysWaiting(string status, bool expected)
+        {
+            string dir = Directory.CreateTempSubdirectory("AgentDeskTests-").FullName;
+            try
+            {
+                File.WriteAllText(Path.Combine(dir, "52332.json"), Sample.Replace("\"busy\"", $"\"{status}\""));
+
+                RunningSession session = Assert.Single(ClaudeSessionFiles.Read(dir, _ => ProcStart));
+
+                Assert.Equal(expected, session.NeedsReply);
+            }
+            finally
+            {
+                Directory.Delete(dir, true);
+            }
         }
         #endregion
 

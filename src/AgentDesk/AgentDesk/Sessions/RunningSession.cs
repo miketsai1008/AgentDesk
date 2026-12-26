@@ -25,5 +25,8 @@ namespace AgentDesk.Sessions
     {
         /// <summary>null 表示不在 Windows Terminal 裡，無法叫到前景。</summary>
         public TerminalTab? Terminal { get; init; }
+
+        /// <summary>CLI 明確說在等使用者回覆（選擇題、權限、計畫確認）。只是停下來時為 false，那可能是做完了。</summary>
+        public bool NeedsReply { get; init; }
     }
 }

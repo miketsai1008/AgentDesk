@@ -16,6 +16,31 @@ namespace AgentDesk
     /// <summary>全域快捷鍵。Modifiers 與 Key 是 RegisterHotKey 的旗標與虛擬鍵碼，Name 是顯示用的名稱。</summary>
     public record HotkeySetting(uint Modifiers, uint Key, string Name);
 
+    /// <summary>方舟（桌面上的小視窗）的設定。</summary>
+    public class ArkSettings
+    {
+        public const double DefaultWidth = 460;
+
+        /// <summary>有執行中的 session 時自動顯示；關掉就只能手動打開。</summary>
+        public bool AutoShow { get; set; } = true;
+
+        /// <summary>
+        /// 右下角的螢幕像素；null 表示還沒決定，放在主螢幕右下角。
+        /// 不存 WPF 的座標：兩個螢幕縮放比例不同時換算不回來。
+        /// </summary>
+        public int? Right { get; set; }
+
+        public int? Bottom { get; set; }
+
+        /// <summary>展開時的寬度（WPF 單位），高度依比例。</summary>
+        public double Width { get; set; } = DefaultWidth;
+
+        public bool IsTiny { get; set; }
+
+        /// <summary>維持在其他視窗上面；取消時退到所有視窗後面。</summary>
+        public bool IsTopmost { get; set; } = true;
+    }
+
     /// <summary>使用者偏好，存在 %LOCALAPPDATA%\MCW\AgentDesk\settings.json。</summary>
     public class AppSettings
     {
@@ -34,6 +59,8 @@ namespace AgentDesk
 
         /// <summary>叫出視窗的快捷鍵；null 表示使用者選擇不用。</summary>
         public HotkeySetting? Hotkey { get; set; } = new HotkeySetting(1, 0xC0, "Alt+`");
+
+        public ArkSettings Ark { get; set; } = new ArkSettings();
 
         private static string FilePath => Path.Combine(AppLog.AppDataDir, "settings.json");
         #endregion

@@ -38,5 +38,33 @@ namespace AgentDesk.Tests
 
             Assert.Equal(hotkey, AppSettings.Load().Hotkey);
         }
+
+        // 從舊版升級的人設定檔裡沒有方舟，要用預設值，不能因為缺欄位而讀取失敗、連其他設定都還原
+        [Fact]
+        public void Ark_DefaultsForOldFile()
+        {
+            File.WriteAllText(Path.Combine(_root, "settings.json"), """{"MinimizeAfterLaunch":false,"AlwaysOnTop":true}""");
+
+            ArkSettings ark = AppSettings.Load().Ark;
+
+            Assert.True(ark.AutoShow);
+            Assert.Null(ark.Right);
+            Assert.True(ark.IsTopmost);
+            Assert.Equal(ArkSettings.DefaultWidth, ark.Width);
+        }
+
+        // 使用者排好的位置與樣子重開後要一樣，不然每次開機都要重新拖
+        [Fact]
+        public void Ark_PlaceSurvivesRestart()
+        {
+            new AppSettings { Ark = new ArkSettings { AutoShow = false, Right = 5098, Bottom = -20, Width = 580, IsTiny = true, IsTopmost = false } }.Save();
+
+            ArkSettings ark = AppSettings.Load().Ark;
+
+            Assert.False(ark.AutoShow);
+            Assert.Equal((5098, -20, 580d), (ark.Right!.Value, ark.Bottom!.Value, ark.Width));
+            Assert.True(ark.IsTiny);
+            Assert.False(ark.IsTopmost);
+        }
     }
 }
