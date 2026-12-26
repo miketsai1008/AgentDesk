@@ -19,9 +19,11 @@
     <div class="keys" aria-hidden="true"><span><kbd>↑</kbd><kbd>↓</kbd>移動</span><span><kbd>Enter</kbd>接續</span><span><kbd>Esc</kbd>清除搜尋／縮回</span></div>
     <button class="btn outline add" data-act="add" data-k="add" id="add" hidden>加入資料夾</button>
     <button class="btn toggle" data-act="toggle" data-k="toggle" id="toggle"></button>
+    <button class="btn icon" data-act="newSession" data-k="newSession" id="open-new" title="開新 session" aria-label="開新 session" aria-expanded="false">&#xE710;</button>
     <button class="btn icon" data-act="settings" data-k="settings" id="open-settings" title="設定" aria-label="設定">&#xE713;</button>
   </div>
   <div class="last" id="last"></div>
+  <section class="newpanel" id="newpanel" tabindex="-1" aria-label="開新 session" hidden></section>
   <p class="alert" id="alert" role="alert" hidden></p>
   <div class="filters" id="filters" role="group" aria-label="依 CLI 篩選" hidden></div>
   <div class="list" id="list" role="grid" aria-label="專案清單" tabindex="-1"></div>

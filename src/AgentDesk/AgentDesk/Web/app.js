@@ -16,6 +16,8 @@ const CLI = {
 // renaming：正在改名的專案 id
 // filter：只看用過這個 CLI 的專案，null 表示全部
 const S = { projects: null, failedClis: [], q: '', filter: null, sel: 'hero', mode: 'compact', renaming: null, showHidden: false, settings: null, isRecording: false };
+// 開新 session 的面板：items 是外殼送來的候選路徑（null 表示還沒送來），sel 是選到第幾個，cli 是要用的 CLI
+const NP = { isOpen: false, items: null, sel: 0, cli: 'claude' };
 const all = () => S.projects ?? [];
 const find = id => id === 'hero' ? heroProject() : all().find(p => p.id === id);
 
@@ -129,7 +131,7 @@ function noHeroText() {
 // 精簡畫面的那一行；沒有可以接續的專案時要說明原因
 function renderLast() {
   const p = heroProject(), el = $('#last');
-  el.hidden = S.mode !== 'compact';
+  el.hidden = S.mode !== 'compact' || NP.isOpen;      // 開新 session 的面板開著時讓位
   if (el.hidden) { el.innerHTML = ''; return; }
   if (!p) {
     el.innerHTML = `<span class="msg">${noHeroText()}</span>`;
@@ -142,6 +144,23 @@ function renderLast() {
       <div class="sub">${title && title !== (p.alias || p.name) ? `<span class="title" title="${esc(title)}">${esc(title)}</span><span>·</span>` : ''}<span title="${fullTime(time)}">上次使用 ${when(time)}</span></div></div>
     <button class="btn solid" data-act="resume" data-id="hero" data-k="hero:resume">${canResume(p) ? '接續' : '新開'}<kbd>Enter</kbd></button>
     <button class="btn icon" data-act="open" data-id="hero" data-k="hero:open" title="開啟目錄" aria-label="開啟目錄">${I.folder}</button>`;
+}
+
+// 鍵值與 C# 的 EmPathSource 對應；第二階段加「📂 檔案總管」，排在第一個
+const SOURCE = { clipboard: '📋 剪貼簿' };
+// 隱藏的專案不算：要走加入資料夾的流程讓它回到清單
+const listed = path => all().find(p => !p.isHidden && p.path.toLowerCase() === path.toLowerCase());
+
+function renderNew() {
+  const el = $('#newpanel'), items = NP.items;
+  el.hidden = !NP.isOpen;
+  if (el.hidden) { el.innerHTML = ''; return; }
+  el.innerHTML = `<div class="np-head"><h2>開新 session</h2><span class="np-cli">◀<span class="cli cli-${NP.cli}">${CLI[NP.cli].name}</span>▶</span></div>
+    <div class="np-list" role="listbox" aria-label="候選路徑">${!items ? '<p class="msg">正在讀取剪貼簿…</p>' : !items.length ? '<p class="msg">沒有可用的路徑</p>'
+      : items.map((it, i) => `<div class="np-row ${i === NP.sel ? 'sel' : ''}" role="option" aria-selected="${i === NP.sel}" data-np="${i}">
+        <span class="np-num">${i + 1}</span><span class="np-src">${SOURCE[it.source]}</span>${pathHtml(it.path)}${listed(it.path) ? '<span class="np-tag">已在清單</span>' : ''}</div>`).join('')}</div>
+    <div class="np-foot"><div class="np-keys" aria-hidden="true"><span><kbd>Enter</kbd>開啟</span><span><kbd>↑</kbd><kbd>↓</kbd>換路徑</span><span><kbd>←</kbd><kbd>→</kbd>換 CLI</span><span><kbd>Esc</kbd>取消</span></div>
+      ${items?.length ? '<button class="btn solid" data-act="npOpen" tabindex="-1">開啟</button>' : ''}</div>`;
 }
 
 const MISSING = `<div class="title">${I.warn}找不到資料夾</div>`, NO_SESSION = '<div class="title none">還沒有 session</div>';
@@ -236,7 +255,8 @@ function render({ scroll = false } = {}) {
   if (!ord.includes(S.sel)) S.sel = defaultSel();
   const key = document.activeElement?.dataset?.k;
   document.body.dataset.mode = S.mode;
-  renderHero(); renderLast(); renderFilters(); renderList();
+  renderHero(); renderLast(); renderNew(); renderFilters(); renderList();
+  $('#open-new').setAttribute('aria-expanded', NP.isOpen);
   const isExpanded = S.mode !== 'compact', t = $('#toggle');
   t.innerHTML = (isExpanded ? '縮回' : '全部專案') + I.down;
   t.title = isExpanded ? '縮回精簡畫面（Esc）' : '展開全部專案（↓）';
@@ -313,6 +333,56 @@ function openNewMenu(id) {
   openMenu(trigger(id, 'new'), '用哪個 CLI 開新的 session', Object.keys(CLI).map(k => ({
     html: `${swatch(k)}${CLI[k].name}<span class="note code">${CLI[k].fresh}</span>`, run: () => launch(p, 'new', k),
   })), p.cli);
+}
+
+// 開新 session 的面板。候選路徑由外殼讀剪貼簿後送來（candidates）
+// CLI 預設跟著目前的篩選頁籤，全部時用 Claude
+function openNew() {
+  closeMenu();
+  pendingOpen = null;      // 上次加入失敗留下的，不要在之後手動加入同一個資料夾時誤開
+  Object.assign(NP, { isOpen: true, items: null, sel: 0, cli: S.filter ?? 'claude' });
+  render();
+  $('#newpanel').focus({ preventScroll: true });
+  chrome.webview.postMessage({ type: 'getCandidates' });
+}
+function closeNew(refocus) {
+  if (!NP.isOpen) return;
+  NP.isOpen = false;
+  render();
+  if (refocus) $('#q').focus({ preventScroll: true });
+}
+// 已在清單就直接開那個專案；不在的先走加入資料夾的流程，等外殼回覆 folderAdded 再開
+let pendingOpen = null;
+function openCandidate() {
+  const c = NP.items?.[NP.sel];
+  if (!c) return;
+  const cli = NP.cli, p = listed(c.path);
+  closeNew(true);
+  if (p) return launch(p, 'new', cli);
+  pendingOpen = { path: c.path, cli };
+  chrome.webview.postMessage({ type: 'addPath', path: c.path });
+}
+function newPanelKey(e) {
+  const n = NP.items?.length ?? 0, ks = Object.keys(CLI);
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    if (n) NP.sel = Math.max(0, Math.min(n - 1, NP.sel + (e.key === 'ArrowDown' ? 1 : -1)));
+  } else if (/^[1-9]$/.test(e.key) && !e.ctrlKey && !e.altKey) {
+    if (+e.key <= n) NP.sel = +e.key - 1;
+  } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+    NP.cli = ks[(ks.indexOf(NP.cli) + (e.key === 'ArrowRight' ? 1 : ks.length - 1)) % ks.length];
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    if (!e.repeat) openCandidate();
+    return;
+  } else if (e.key === 'Escape') {
+    e.preventDefault();
+    return closeNew(true);
+  } else {
+    if (e.key === 'Tab') e.preventDefault();      // 焦點留在面板，按鍵才不會跑到後面的畫面
+    return;
+  }
+  e.preventDefault();
+  render();
 }
 
 // 畫面先改，再交給外殼存檔；外殼一定會送回最新的清單，沒存成功時畫面會跟著還原
@@ -422,6 +492,8 @@ const actions = {
     $('#q').focus();
   },
   'toast-close': closeToast,
+  newSession: () => NP.isOpen ? closeNew(true) : openNew(),
+  npOpen: openCandidate,
 };
 
 function setQuery(v) {
@@ -484,6 +556,13 @@ document.addEventListener('click', e => {
     if (document.activeElement === $('#rename')) return;      // 在輸入框裡點，或選字時放開在框外
     endRename(true);
   }
+  // 開新 session 的面板：點裡面的列就選它，點面板外面就關掉
+  if (NP.isOpen) {
+    const np = e.target.closest('[data-np]');
+    if (np) { NP.sel = +np.dataset.np; render(); return $('#newpanel').focus({ preventScroll: true }); }
+    if (e.target.closest('#newpanel') && !e.target.closest('[data-act]')) return $('#newpanel').focus({ preventScroll: true });
+    if (!e.target.closest('#newpanel, #open-new')) closeNew();
+  }
   const btn = e.target.closest('[data-act]'), row = e.target.closest('[data-row]');
   if (row && S.sel !== row.dataset.row) { S.sel = row.dataset.row; render(); }
   if (btn) return actions[btn.dataset.act](find(btn.dataset.id), btn.dataset.id);
@@ -492,6 +571,7 @@ document.addEventListener('click', e => {
 });
 // 按下時就重畫會讓 click 落空，所以選取在 click 才處理；雙擊整列等於接續
 document.addEventListener('dblclick', e => {
+  if (e.target.closest('[data-np]')) return openCandidate();
   const row = e.target.closest('[data-row]');
   if (row && !e.target.closest('button, input')) primary(row.dataset.row);
 });
@@ -520,6 +600,7 @@ document.addEventListener('keydown', e => {
   if (e.isComposing) return;
   if (S.isRecording) return recordKey(e);
   if (settingsBox.open) return;      // Esc 關閉、方向鍵換選項都交給瀏覽器
+  if (NP.isOpen) return newPanelKey(e);      // 面板開著時按鍵只給面板，不可以展開、收起或換篩選
   if (e.target.id === 'rename') {
     if (e.key !== 'Enter' && e.key !== 'Tab' && e.key !== 'Escape') return;
     e.preventDefault();
@@ -595,17 +676,23 @@ const onMessage = {
   // 外殼選好資料夾之後的結果；清單已經先送來了
   folderAdded: m => {
     const p = all().find(x => x.path.toLowerCase() === m.path.toLowerCase());
+    if (pendingOpen?.path.toLowerCase() === m.path.toLowerCase()) {      // 從開新 session 的面板加入的，加好就開
+      const { cli } = pendingOpen;
+      pendingOpen = null;
+      return launch(p, 'new', cli);
+    }
     S.q = $('#q').value = ''; S.filter = null; S.mode = 'full'; S.sel = p.id;
     render({ scroll: true });
     $('#q').focus({ preventScroll: true });
     note({ added: `已加入 ${label(p)}`, listed: `${label(p)} 已經在清單裡`, unhidden: `${label(p)} 已回到清單` }[m.result]);
   },
   // 從系統匣叫出：回到剛開啟的樣子。改到一半的名稱比照失焦，先存起來
-  reset: () => { settingsBox.close(); if (S.renaming) endRename(true); closeMenu(); S.showHidden = false; S.q = $('#q').value = ''; $('#list').scrollTop = 0; setMode('compact'); $('#q').focus(); },
+  reset: () => { settingsBox.close(); if (S.renaming) endRename(true); closeMenu(); closeNew(); S.showHidden = false; S.q = $('#q').value = ''; $('#list').scrollTop = 0; setMode('compact'); $('#q').focus(); },
   // 使用者直接拉高或最大化視窗
   expand: () => { sentExpanded = true; if (S.mode === 'compact') setMode('full'); },
   launched: m => { isLaunching = false; m.error ? note(m.error, true) : note(`已在 Windows Terminal 開新${S.settings.openInNewWindow ? '視窗' : '分頁'}`); },
   error: m => settingsBox.open ? settingsMsg(m.text) : note(m.text, true),       // 彈窗開著時，底下的提示按不到
+  candidates: m => { if (NP.isOpen) { NP.items = m.candidates; NP.sel = 0; render(); } },     // 面板已經關掉就不用了
 };
 chrome.webview.addEventListener('message', e => onMessage[e.data.type](e.data));
 

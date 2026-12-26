@@ -372,12 +372,7 @@ namespace AgentDesk
                 if (!isPicked)
                     return;
 
-                ChangeProjects(() =>
-                {
-                    EmAddResult result = _projects.Add(dialog.FolderName, _scanResult.Projects, DateTimeOffset.Now);
-                    return new { Type = "folderAdded", Path = ProjectMerger.NormalizePath(dialog.FolderName), Result = result };
-                });
-                _ = ScanAsync();        // 原本標示找不到、後來重新建立的資料夾，要更新狀態
+                AddPath(dialog.FolderName);
             }
             catch (Exception ex)
             {
@@ -388,6 +383,45 @@ namespace AgentDesk
             {
                 _isPickingFolder = false;
             }
+        }
+
+        /// <summary>加入專案清單，已在清單的不會重複加入；結果用 folderAdded 告訴網頁。</summary>
+        private void AddPath(string path)
+        {
+            if (_scanResult == null)
+            {
+                PostToWeb(new { Type = "error", Text = "專案清單還在讀取，請稍後再試" });
+                return;
+            }
+
+            ChangeProjects(() =>
+            {
+                EmAddResult result = _projects.Add(path, _scanResult.Projects, DateTimeOffset.Now);
+                return new { Type = "folderAdded", Path = ProjectMerger.NormalizePath(path), Result = result };
+            });
+            _ = ScanAsync();        // 原本標示找不到、後來重新建立的資料夾，要更新狀態
+        }
+
+        // 剪貼簿只能在 UI 執行緒讀；檢查路徑放到背景，網路磁碟斷線時才不會卡住畫面
+        private async Task PostCandidatesAsync()
+        {
+            string? text = null;
+            try
+            {
+                if (Clipboard.ContainsText())
+                    text = Clipboard.GetText();
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("讀取剪貼簿失敗", ex);      // 通常是別的程式正占用剪貼簿，當作沒有
+            }
+
+            List<PathCandidate> candidates = await Task.Run(() =>
+            {
+                string? clipboard = PathCandidates.ToFolder(text, Directory.Exists, File.Exists);
+                return PathCandidates.Distinct(clipboard == null ? Array.Empty<PathCandidate>() : new[] { new PathCandidate(EmPathSource.Clipboard, clipboard) });
+            });
+            PostToWeb(new { Type = "candidates", Candidates = candidates });
         }
 
         private async Task LaunchAsync(JsonElement message)
@@ -554,6 +588,14 @@ namespace AgentDesk
                     case "addFolder":
                         // WebView2 的事件處理中不能開對話框（會擋住它後續的事件），所以等這個事件結束再開
                         _ = Dispatcher.BeginInvoke(AddFolder);
+                        break;
+
+                    case "getCandidates":
+                        await PostCandidatesAsync();
+                        break;
+
+                    case "addPath":
+                        AddPath(doc.RootElement.GetProperty("path").GetString()!);
                         break;
 
                     case "minimizeAfterLaunch":
