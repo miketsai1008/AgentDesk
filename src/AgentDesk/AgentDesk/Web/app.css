@@ -170,6 +170,28 @@ body[data-mode="compact"] .list, [data-mode="compact"] .options { display: none;
 .np-keys { flex: 1; display: flex; flex-wrap: wrap; gap: 2px 12px; color: var(--muted); font-size: 12.5px; white-space: nowrap; }      /* 精簡畫面會藏起 .keys，這裡要一直顯示 */
 .np-keys kbd { margin-right: 4px; }
 
+/* ---- 執行中的 session ----
+   搜尋列下方的一行窄狀態條，點下去換成「執行中」面板（沿用開新 session 面板的樣式）。
+   狀態只用墨色深淺區分（設計原則 1）：等你是實心、運作中是空心、狀態不明是虛線 */
+.runbar {
+  flex: none; display: flex; align-items: center; gap: 14px;
+  height: 26px; margin: 0 2px; padding: 0 10px;
+  background: none; border: 0; border-radius: 5px; color: var(--muted); font-size: 12.5px; white-space: nowrap;
+}
+.runbar:hover { background: var(--hover); color: var(--ink); }
+.runbar .go { margin-left: auto; }
+.rp-list { max-height: calc(34px * 6); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }      /* 列太多時捲動，精簡畫面才不會超出螢幕 */
+.rp-mark { flex: none; width: 1.2em; text-align: center; color: var(--muted); }
+.np-row.idle .rp-mark { color: var(--ink); }
+.np-row .cli { flex: none; height: 22px; }
+.rp-name { flex: 0 1 auto; min-width: 4ch; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.rp-time { flex: none; color: var(--muted); font-size: 12.5px; }
+.np-row.idle .rp-time { color: var(--ink); }
+.run-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.run-dot.idle { background: var(--ink); }
+.run-dot.busy { border: 1.5px solid var(--muted); }
+.run-dot.unknown { border: 1.5px dashed var(--muted); }
+
 /* 某個 CLI 的記錄整個讀不到 */
 .alert {
   flex: none; display: flex; align-items: center; gap: 8px; margin: 6px 2px; padding: 8px 12px;

@@ -13,6 +13,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using AgentDesk.Launching;
 using AgentDesk.Scanning;
+using AgentDesk.Sessions;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Win32;
 
@@ -32,6 +33,7 @@ namespace AgentDesk
         private const double DefaultExpandedHeight = 680;
         private const double MinExpandedHeight = 420;       // 比這個矮就回到精簡畫面
         private static readonly TimeSpan ExplorerTimeout = TimeSpan.FromSeconds(1);     // 檔案總管沒回應時，最多讓面板等這麼久
+        private static readonly TimeSpan TerminalTimeout = TimeSpan.FromSeconds(2);     // Windows Terminal 沒回應時，切換分頁最多等這麼久
 
         private static readonly JsonSerializerOptions _jsonOptions = new JsonSerializerOptions
         {
@@ -41,6 +43,9 @@ namespace AgentDesk
 
         private readonly AppSettings _settings = AppSettings.Load();
         private readonly ProjectStore _projects = new ProjectStore(Path.Combine(AppLog.AppDataDir, "projects.json"));
+        private readonly SessionMonitor _monitor = new SessionMonitor(
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "sessions"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex", "sessions"));
 
         private ScanResult? _scanResult;
         private HashSet<string> _missingPaths = new HashSet<string>();      // 手動加入、但資料夾已經不在的
@@ -69,6 +74,7 @@ namespace AgentDesk
             InitializeComponent();
             Title = $"AgentDesk {GetVersionLabel()}";
             UpdateTopmost();
+            _monitor.Changed += _ => Dispatcher.BeginInvoke(PostRunning);
         }
         #endregion
 
@@ -93,12 +99,15 @@ namespace AgentDesk
             UpdateCompactSize();    // 藏起來的期間大小可能沒跟上，叫出時重新對一次
             PostToWeb(new { Type = "reset" });
             _ = ScanAsync();
+            _monitor.Start();
         }
 
+        // 看不見時不必知道 session 的狀態，停止輪詢；叫出時 Start 會立刻列一次
         private void HideToTray()
         {
             WindowState = WindowState.Normal;
             Hide();
+            _monitor.Stop();
             _hotkeyExplorer = IntPtr.Zero;
             PostToWeb(new { Type = "reset" });      // 趁看不見時先縮回，叫出來才不會閃一下
         }
@@ -343,6 +352,43 @@ namespace AgentDesk
             PostToWeb(new { Type = "projects", Projects = _projects.Apply(_scanResult.Projects, _missingPaths), _scanResult.FailedClis });
             if (_projects.TakeWarning() is string warning)
                 PostToWeb(new { Type = "error", Text = warning });
+            PostRunning();      // 沒有名稱的 session 用掃描到的對話標題，清單更新後標題可能也變了
+        }
+
+        // 路徑與專案清單用同樣的寫法，網頁才比對得到是哪個專案
+        private void PostRunning()
+        {
+            PostToWeb(new
+            {
+                Type = "running",
+                Sessions = _monitor.Current.Select(s => new
+                {
+                    Id = s.Pid,
+                    s.Cli,
+                    Path = ProjectMerger.NormalizePath(s.Cwd) ?? s.Cwd,
+                    Title = FindTitle(s),
+                    s.Status,
+                    s.Since,
+                    CanFocus = s.Terminal != null,
+                }),
+            });
+        }
+
+        /// <summary>
+        /// CLI 提供的名稱優先，沒有就用掃描到的對話標題（Claude 的 AI 標題、Codex 的第一則訊息）。
+        /// 掃描結果每個 CLI 只留專案最近的一個對話，所以知道 session ID 時只認同一個 ID；
+        /// 不知道 ID 時（Antigravity、找不到記錄檔的 Codex）用這個專案最近的對話。
+        /// </summary>
+        private string FindTitle(RunningSession s)
+        {
+            if (s.Name.Length > 0 || _scanResult == null)
+                return s.Name;
+
+            string? path = ProjectMerger.NormalizePath(s.Cwd);
+            SessionInfo? last = _scanResult.Projects
+                .FirstOrDefault(p => string.Equals(p.Path, path, StringComparison.OrdinalIgnoreCase))?.Sessions
+                .FirstOrDefault(x => x.Cli == s.Cli);
+            return last != null && (s.SessionId == null || last.Id == s.SessionId) ? last.Title : string.Empty;
         }
 
         /// <summary>變更專案設定並存檔。change 可以回傳要接著送給網頁的訊息。</summary>
@@ -471,6 +517,52 @@ namespace AgentDesk
                 HideToTray();
         }
 
+        // 選分頁在背景做（Windows Terminal 沒回應時才不會卡住畫面），叫到前景要在使用者點擊的這條執行緒上做。
+        // 成功後比照啟動 CLI，依設定收到系統匣
+        private async Task FocusSessionAsync(int pid)
+        {
+            RunningSession? session = _monitor.Current.FirstOrDefault(s => s.Pid == pid);
+            TerminalTab? tab = session?.Terminal;
+            string? error = session == null ? "這個 session 已經結束了"
+                : tab == null ? "這個 session 不是在 Windows Terminal 裡執行，無法切換過去"
+                : !SessionFocuser.IsAlive(tab.Window) ? "找不到這個 session 的 Windows Terminal 視窗，可能剛關掉"
+                : null;
+
+            if (error == null)
+            {
+                bool isTabSelected = false;
+                try
+                {
+                    isTabSelected = await Task.Run(() => SessionFocuser.SelectTab(tab!, session!.Name, TerminalTimeout));
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Error("切換 Windows Terminal 的分頁失敗", ex);
+                }
+
+                if (!SessionFocuser.BringToFront(tab!.Window))
+                    error = "Windows 不允許把終端機切到最前面，請從工作列切過去";
+                else if (!isTabSelected)
+                    error = "已叫出 Windows Terminal，但認不出是哪個分頁，請自己切換";
+
+                if (error == null)
+                {
+                    try
+                    {
+                        await Task.Run(() => SessionFocuser.FocusTerminal(tab.Window, TerminalTimeout));
+                    }
+                    catch (Exception ex)
+                    {
+                        AppLog.Error("把焦點移到終端機內容失敗", ex);      // 分頁已經切過去了，焦點停在分頁標籤上也還能用
+                    }
+                }
+            }
+
+            PostToWeb(new { Type = "focused", Error = error });
+            if (error == null && _settings.MinimizeAfterLaunch)
+                HideToTray();
+        }
+
         private void OpenFolder(string path)
         {
             try
@@ -521,6 +613,7 @@ namespace AgentDesk
         private async void Window_Loaded(object sender, RoutedEventArgs e)
         {
             _ = ScanAsync();
+            _monitor.Start();
             try
             {
                 CoreWebView2Environment env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(AppLog.AppDataDir, "WebView2"));
@@ -597,6 +690,10 @@ namespace AgentDesk
 
                     case "launch":
                         await LaunchAsync(doc.RootElement);
+                        break;
+
+                    case "focusSession":
+                        await FocusSessionAsync(doc.RootElement.GetProperty("id").GetInt32());
                         break;
 
                     case "openFolder":

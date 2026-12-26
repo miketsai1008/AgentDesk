@@ -22,8 +22,10 @@
     <button class="btn icon" data-act="newSession" data-k="newSession" id="open-new" title="開新 session" aria-label="開新 session" aria-expanded="false">&#xE710;</button>
     <button class="btn icon" data-act="settings" data-k="settings" id="open-settings" title="設定" aria-label="設定">&#xE713;</button>
   </div>
+  <button class="runbar" data-act="running" data-k="running" id="runbar" title="列出執行中的 session（Alt+2）" hidden></button>
   <div class="last" id="last"></div>
   <section class="newpanel" id="newpanel" tabindex="-1" aria-label="開新 session" hidden></section>
+  <section class="newpanel runpanel" id="runpanel" tabindex="-1" aria-label="執行中的 session" hidden></section>
   <p class="alert" id="alert" role="alert" hidden></p>
   <div class="filters" id="filters" role="group" aria-label="依 CLI 篩選" hidden></div>
   <div class="list" id="list" role="grid" aria-label="專案清單" tabindex="-1"></div>

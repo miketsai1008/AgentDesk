@@ -19,6 +19,9 @@ const S = { projects: null, failedClis: [], q: '', filter: null, sel: 'hero', mo
 // 開新 session 的面板：items 是外殼送來的候選路徑（null 表示還沒送來），sel 是選到第幾個，cli 是要用的 CLI
 // pick：選到已在清單的路徑後進入第二步，{ p: 那個專案, sel: 0 接續上次／1 開新對話 }，null 表示在第一步
 const NP = { isOpen: false, items: null, sel: 0, cli: 'claude', pick: null };
+// 執行中的 session：items 由外殼每隔一兩秒送來（有變化才送），已排好順序：等你、運作中、狀態不明，同組等最久的在前
+// isOpen 是「執行中」畫面開著；selId 是選到的那個 session 的 id，列表重排時選取跟著 session 走
+const RUN = { items: [], isOpen: false, selId: null };
 const all = () => S.projects ?? [];
 const find = id => id === 'hero' ? heroProject() : all().find(p => p.id === id);
 
@@ -132,7 +135,7 @@ function noHeroText() {
 // 精簡畫面的那一行；沒有可以接續的專案時要說明原因
 function renderLast() {
   const p = heroProject(), el = $('#last');
-  el.hidden = S.mode !== 'compact' || NP.isOpen;      // 開新 session 的面板開著時讓位
+  el.hidden = S.mode !== 'compact' || NP.isOpen || RUN.isOpen;      // 開新 session 或執行中的面板開著時讓位
   if (el.hidden) { el.innerHTML = ''; return; }
   if (!p) {
     el.innerHTML = `<span class="msg">${noHeroText()}</span>`;
@@ -182,6 +185,45 @@ function renderPick(el) {
       <button class="btn solid" data-act="npOpen" tabindex="-1">確定</button></div>`;
 }
 
+// 鍵值與 C# 的 EmRunStatus 對應。符號沿用 Claude 分頁標題的寫法；✳ 後面加 U+FE0E，否則會畫成彩色 emoji
+const RUN_STATUS = {
+  idle:    { mark: '✳\uFE0E', text: '等你', dot: '有 session 在等你回覆' },
+  busy:    { mark: '◐', text: '運作', dot: '有 session 正在運作' },
+  unknown: { mark: '◌', text: '已開', dot: '有 session 在執行，狀態不明' },
+};
+const samePath = (a, b) => a.toLowerCase() === b.toLowerCase();
+// 清單有別名就用別名，不在清單（例如暫存目錄）就用資料夾名稱
+const runName = r => { const p = all().find(x => samePath(x.path, r.path)); return p ? label(p) : r.path.slice(r.path.lastIndexOf('\\') + 1) || r.path; };
+const runIndex = () => Math.max(0, RUN.items.findIndex(r => r.id === RUN.selId));
+function elapsed(iso) {
+  const m = Math.max(0, Math.floor((Date.now() - new Date(iso)) / 6e4));
+  return m < 1 ? '不到 1 分' : m < 60 ? `${m} 分` : m < 1440 ? `${Math.floor(m / 60)} 小時${m % 60 ? ` ${m % 60} 分` : ''}` : `${Math.floor(m / 1440)} 天`;
+}
+// 同一個專案有好幾個 session 時取排最前面的，也就是有在等你就顯示等你
+function runDot(p) {
+  const s = RUN.items.find(r => samePath(r.path, p.path))?.status;
+  return s ? `<span class="run-dot ${s}" title="${RUN_STATUS[s].dot}"></span>` : '';
+}
+
+// 搜尋列下方的一行；沒有執行中的 session 時整行藏起來，不佔精簡畫面的高度
+function renderRunbar() {
+  const el = $('#runbar'), n = s => RUN.items.filter(r => r.status === s).length;
+  el.hidden = !RUN.items.length || RUN.isOpen;
+  el.innerHTML = el.hidden ? '' : `<span>${RUN_STATUS.busy.mark} ${n('busy')} 運作中</span><span>${RUN_STATUS.idle.mark} ${n('idle')} 等你</span>${n('unknown') ? `<span>${RUN_STATUS.unknown.mark} ${n('unknown')} 狀態不明</span>` : ''}<span class="go">執行中 ▸</span>`;
+}
+
+function renderRun() {
+  const el = $('#runpanel'), items = RUN.items, sel = runIndex();
+  el.hidden = !RUN.isOpen;
+  if (el.hidden) { el.innerHTML = ''; return; }
+  el.innerHTML = `<div class="np-head"><h2>執行中的 session</h2></div>
+    <div class="np-list rp-list" role="listbox" aria-label="執行中的 session">${!items.length ? '<p class="msg">沒有執行中的 session</p>'
+      : items.map((r, i) => `<div class="np-row ${r.status} ${i === sel ? 'sel' : ''}" role="option" aria-selected="${i === sel}" aria-disabled="${!r.canFocus}" data-run="${i}"
+        title="${r.canFocus ? esc(r.path) : '不是在 Windows Terminal 裡執行，無法切換過去'}"><span class="rp-mark">${RUN_STATUS[r.status].mark}</span><span class="cli cli-${r.cli}">${CLI[r.cli].name}</span>
+        <b class="rp-name">${esc(runName(r))}</b><span class="np-note">${esc(r.title)}</span><span class="rp-time">${RUN_STATUS[r.status].text} ${elapsed(r.since)}</span></div>`).join('')}</div>
+    <div class="np-foot"><div class="np-keys" aria-hidden="true"><span><kbd>Enter</kbd>切換過去</span><span><kbd>↑</kbd><kbd>↓</kbd>選擇</span><span><kbd>Esc</kbd>返回</span></div></div>`;
+}
+
 const MISSING = `<div class="title">${I.warn}找不到資料夾</div>`, NO_SESSION = '<div class="title none">還沒有 session</div>';
 // 加入時間只寫到日期，窄視窗才放得下
 const activeText = p => hasSession(p) ? when(activeTime(p)) : when(activeTime(p)).split(' ')[0] + '加入';
@@ -192,7 +234,7 @@ function rowHtml(p) {
 
   const name = S.renaming === p.id
     ? `<input class="rename" id="rename" value="${esc(label(p))}" placeholder="${esc(defaultName(p))}" aria-label="顯示名稱，留空會還原成 ${esc(defaultName(p))}" autocomplete="off" spellcheck="false">`
-    : `<div class="name" title="${esc(label(p))}"><b>${esc(p.alias || p.name)}</b>${p.worktree && !p.alias ? `<span class="wt" title="worktree：${esc(p.worktree)}">${I.branch}<span>${esc(p.worktree)}</span></span>` : ''}</div>`;
+    : `<div class="name" title="${esc(label(p))}">${runDot(p)}<b>${esc(p.alias || p.name)}</b>${p.worktree && !p.alias ? `<span class="wt" title="worktree：${esc(p.worktree)}">${I.branch}<span>${esc(p.worktree)}</span></span>` : ''}</div>`;
 
   let title, sub = activeText(p), acts = '';
   if (p.isMissing) {
@@ -274,7 +316,7 @@ function render({ scroll = false } = {}) {
   if (!ord.includes(S.sel)) S.sel = defaultSel();
   const key = document.activeElement?.dataset?.k;
   document.body.dataset.mode = S.mode;
-  renderHero(); renderLast(); renderNew(); renderFilters(); renderList();
+  renderHero(); renderRunbar(); renderLast(); renderNew(); renderRun(); renderFilters(); renderList();
   $('#open-new').setAttribute('aria-expanded', NP.isOpen);
   const isExpanded = S.mode !== 'compact', t = $('#toggle');
   t.innerHTML = (isExpanded ? '縮回' : '全部專案') + I.down;
@@ -357,7 +399,7 @@ function openNewMenu(id) {
 // 開新 session 的面板。候選路徑由外殼讀剪貼簿後送來（candidates）
 // CLI 預設跟著目前的篩選頁籤，全部時用 Claude
 function openNew() {
-  closeMenu();
+  closeMenu(); closeRun();
   pendingOpen = null;      // 上次加入失敗留下的，不要在之後手動加入同一個資料夾時誤開
   Object.assign(NP, { isOpen: true, items: null, sel: 0, cli: S.filter ?? 'claude', pick: null });
   render();
@@ -429,6 +471,51 @@ function newPanelKey(e) {
   }
   e.preventDefault();
   render();
+}
+
+// 「執行中」畫面，比照開新 session 的面板：開著時按鍵只給它，精簡畫面時取代「接續上次」那一行
+function openRun() {
+  closeMenu(); closeNew();
+  RUN.isOpen = true;
+  RUN.selId = RUN.items[0]?.id ?? null;      // 排最前面的就是等最久的
+  render();
+  $('#runpanel').focus({ preventScroll: true });
+}
+function closeRun(refocus) {
+  if (!RUN.isOpen) return;
+  RUN.isOpen = false;
+  render();
+  if (refocus) $('#q').focus({ preventScroll: true });
+}
+// 交給外殼切到那個分頁；等它回覆 focused 之前不再送
+let isFocusing = false;
+function focusRun() {
+  const r = RUN.items[runIndex()];
+  if (!r) return;
+  if (!r.canFocus) return note('這個 session 不是在 Windows Terminal 裡執行，無法切換過去', true);
+  if (isFocusing) return;
+  isFocusing = true;
+  closeToast();
+  chrome.webview.postMessage({ type: 'focusSession', id: r.id });
+}
+function runKey(e) {
+  const n = RUN.items.length;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    if (n) RUN.selId = RUN.items[Math.max(0, Math.min(n - 1, runIndex() + (e.key === 'ArrowDown' ? 1 : -1)))].id;
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    if (!e.repeat) focusRun();
+    return;
+  } else if (e.key === 'Escape' || (e.altKey && e.code === 'Digit1')) {
+    e.preventDefault();
+    return closeRun(true);
+  } else {
+    if (e.key === 'Tab') e.preventDefault();
+    return;
+  }
+  e.preventDefault();
+  render();
+  $('#runpanel .sel')?.scrollIntoView({ block: 'nearest' });
 }
 
 // 畫面先改，再交給外殼存檔；外殼一定會送回最新的清單，沒存成功時畫面會跟著還原
@@ -539,6 +626,7 @@ const actions = {
   },
   'toast-close': closeToast,
   newSession: () => NP.isOpen ? closeNew(true) : openNew(),
+  running: () => RUN.isOpen ? closeRun(true) : openRun(),
   npOpen: () => NP.pick ? runPick() : openCandidate(),
 };
 
@@ -614,6 +702,13 @@ document.addEventListener('click', e => {
     if (e.target.closest('#newpanel') && !e.target.closest('[data-act]')) return $('#newpanel').focus({ preventScroll: true });
     if (!e.target.closest('#newpanel, #open-new')) closeNew();
   }
+  // 執行中的畫面：點一下選取，點外面就關掉
+  if (RUN.isOpen) {
+    const rr = e.target.closest('[data-run]');
+    if (rr) { RUN.selId = RUN.items[+rr.dataset.run]?.id ?? RUN.selId; render(); return $('#runpanel').focus({ preventScroll: true }); }
+    if (e.target.closest('#runpanel')) return $('#runpanel').focus({ preventScroll: true });
+    closeRun();
+  }
   const btn = e.target.closest('[data-act]'), row = e.target.closest('[data-row]');
   if (row && S.sel !== row.dataset.row) { S.sel = row.dataset.row; render(); }
   if (btn) return actions[btn.dataset.act](find(btn.dataset.id), btn.dataset.id);
@@ -623,6 +718,7 @@ document.addEventListener('click', e => {
 // 按下時就重畫會讓 click 落空，所以選取在 click 才處理；雙擊整列等於接續
 document.addEventListener('dblclick', e => {
   if (e.target.closest('[data-np]')) return openCandidate();
+  if (e.target.closest('[data-run]')) return focusRun();
   const row = e.target.closest('[data-row]');
   if (row && !e.target.closest('button, input')) primary(row.dataset.row);
 });
@@ -652,10 +748,16 @@ document.addEventListener('keydown', e => {
   if (S.isRecording) return recordKey(e);
   if (settingsBox.open) return;      // Esc 關閉、方向鍵換選項都交給瀏覽器
   if (NP.isOpen) return newPanelKey(e);      // 面板開著時按鍵只給面板，不可以展開、收起或換篩選
+  if (RUN.isOpen) return runKey(e);
   if (e.target.id === 'rename') {
     if (e.key !== 'Enter' && e.key !== 'Tab' && e.key !== 'Escape') return;
     e.preventDefault();
     return endRename(e.key !== 'Escape');
+  }
+  // Alt+1 專案清單、Alt+2 執行中；用 code 判斷，注音輸入法開著也一樣
+  if (e.altKey && e.code === 'Digit2' && !e.ctrlKey) {
+    e.preventDefault();
+    return openRun();
   }
   const q = $('#q');
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -738,13 +840,17 @@ const onMessage = {
     note({ added: `已加入 ${label(p)}`, listed: `${label(p)} 已經在清單裡`, unhidden: `${label(p)} 已回到清單` }[m.result]);
   },
   // 從系統匣叫出：回到剛開啟的樣子。改到一半的名稱比照失焦，先存起來
-  reset: () => { settingsBox.close(); if (S.renaming) endRename(true); closeMenu(); closeNew(); S.showHidden = false; S.q = $('#q').value = ''; $('#list').scrollTop = 0; setMode('compact'); $('#q').focus(); },
+  reset: () => { settingsBox.close(); if (S.renaming) endRename(true); closeMenu(); closeNew(); closeRun(); S.showHidden = false; S.q = $('#q').value = ''; $('#list').scrollTop = 0; setMode('compact'); $('#q').focus(); },
   // 使用者直接拉高或最大化視窗
   expand: () => { sentExpanded = true; if (S.mode === 'compact') setMode('full'); },
   launched: m => { isLaunching = false; m.error ? note(m.error, true) : note(`已在 Windows Terminal 開新${S.settings.openInNewWindow ? '視窗' : '分頁'}`); },
   error: m => settingsBox.open ? settingsMsg(m.text) : note(m.text, true),       // 彈窗開著時，底下的提示按不到
   candidates: m => { if (NP.isOpen) { NP.items = m.candidates; NP.sel = 0; render(); } },     // 面板已經關掉就不用了
+  running: m => { RUN.items = m.sessions; render(); },
+  focused: m => { isFocusing = false; if (m.error) note(m.error, true); },
 };
+// 「等你 12 分」要跟著時間走；外殼只在狀態變了才送，所以畫面自己定時更新
+setInterval(() => { if (RUN.isOpen) renderRun(); }, 30e3);
 chrome.webview.addEventListener('message', e => onMessage[e.data.type](e.data));
 
 // 標題列要跟網頁背景同色，顏色以 CSS 為準
