@@ -17,7 +17,8 @@ const CLI = {
 // filter：只看用過這個 CLI 的專案，null 表示全部
 const S = { projects: null, failedClis: [], q: '', filter: null, sel: 'hero', mode: 'compact', renaming: null, showHidden: false, settings: null, isRecording: false };
 // 開新 session 的面板：items 是外殼送來的候選路徑（null 表示還沒送來），sel 是選到第幾個，cli 是要用的 CLI
-const NP = { isOpen: false, items: null, sel: 0, cli: 'claude' };
+// pick：選到已在清單的路徑後進入第二步，{ p: 那個專案, sel: 0 接續上次／1 開新對話 }，null 表示在第一步
+const NP = { isOpen: false, items: null, sel: 0, cli: 'claude', pick: null };
 const all = () => S.projects ?? [];
 const find = id => id === 'hero' ? heroProject() : all().find(p => p.id === id);
 
@@ -146,21 +147,39 @@ function renderLast() {
     <button class="btn icon" data-act="open" data-id="hero" data-k="hero:open" title="開啟目錄" aria-label="開啟目錄">${I.folder}</button>`;
 }
 
-// 鍵值與 C# 的 EmPathSource 對應；第二階段加「📂 檔案總管」，排在第一個
-const SOURCE = { clipboard: '📋 剪貼簿' };
+// 鍵值與 C# 的 EmPathSource 對應，順序由外殼決定（檔案總管在前）
+const SOURCE = { explorer: '📂 檔案總管', clipboard: '📋 剪貼簿' };
 // 隱藏的專案不算：要走加入資料夾的流程讓它回到清單
 const listed = path => all().find(p => !p.isHidden && p.path.toLowerCase() === path.toLowerCase());
+// 第二步一律用面板選的 CLI，比照依 CLI 篩選時的做法換掉專案的 cli。
+// 叫出時會重新掃描，清單可能在第二步途中更新，所以每次用路徑重找
+const pickProject = () => ({ ...(listed(NP.pick.p.path) ?? NP.pick.p), cli: NP.cli });
 
 function renderNew() {
   const el = $('#newpanel'), items = NP.items;
   el.hidden = !NP.isOpen;
   if (el.hidden) { el.innerHTML = ''; return; }
+  if (NP.pick) return renderPick(el);
   el.innerHTML = `<div class="np-head"><h2>開新 session</h2><span class="np-cli">◀<span class="cli cli-${NP.cli}">${CLI[NP.cli].name}</span>▶</span></div>
-    <div class="np-list" role="listbox" aria-label="候選路徑">${!items ? '<p class="msg">正在讀取剪貼簿…</p>' : !items.length ? '<p class="msg">沒有可用的路徑</p>'
+    <div class="np-list" role="listbox" aria-label="候選路徑">${!items ? '<p class="msg">正在讀取檔案總管與剪貼簿…</p>' : !items.length ? '<p class="msg">沒有可用的路徑</p>'
       : items.map((it, i) => `<div class="np-row ${i === NP.sel ? 'sel' : ''}" role="option" aria-selected="${i === NP.sel}" data-np="${i}">
         <span class="np-num">${i + 1}</span><span class="np-src">${SOURCE[it.source]}</span>${pathHtml(it.path)}${listed(it.path) ? '<span class="np-tag">已在清單</span>' : ''}</div>`).join('')}</div>
     <div class="np-foot"><div class="np-keys" aria-hidden="true"><span><kbd>Enter</kbd>開啟</span><span><kbd>↑</kbd><kbd>↓</kbd>換路徑</span><span><kbd>←</kbd><kbd>→</kbd>換 CLI</span><span><kbd>Esc</kbd>取消</span></div>
       ${items?.length ? '<button class="btn solid" data-act="npOpen" tabindex="-1">開啟</button>' : ''}</div>`;
+}
+
+// 第二步：路徑已在清單時，選接續上次或開新對話。這個 CLI 沒在專案用過就不能接續
+function renderPick(el) {
+  const p = pickProject(), s = session(p), c = CLI[p.cli];
+  const opts = [
+    { text: '接續上次', note: s ? esc(s.title || '無標題的 session') + ` · ${when(s.lastUsed)}` : `${c.name} 還沒在這個專案用過`, isOff: !s },
+    { text: '開新對話', note: '', isOff: false },
+  ];
+  el.innerHTML = `<div class="np-head"><h2>${esc(label(p))}</h2><span class="np-cli"><span class="cli cli-${p.cli}">${c.name}</span></span></div>
+    <div class="np-list" role="listbox" aria-label="要接續還是開新對話">${opts.map((o, i) => `<div class="np-row ${i === NP.pick.sel ? 'sel' : ''}" role="option"
+      aria-selected="${i === NP.pick.sel}" aria-disabled="${o.isOff}" data-pick="${i}"><span class="np-num">${i + 1}</span><span>${o.text}</span><span class="np-note">${o.note}</span></div>`).join('')}</div>
+    <div class="np-foot"><div class="np-keys" aria-hidden="true"><span><kbd>Enter</kbd>確定</span><span><kbd>↑</kbd><kbd>↓</kbd>選擇</span><span><kbd>Esc</kbd>返回</span></div>
+      <button class="btn solid" data-act="npOpen" tabindex="-1">確定</button></div>`;
 }
 
 const MISSING = `<div class="title">${I.warn}找不到資料夾</div>`, NO_SESSION = '<div class="title none">還沒有 session</div>';
@@ -340,7 +359,7 @@ function openNewMenu(id) {
 function openNew() {
   closeMenu();
   pendingOpen = null;      // 上次加入失敗留下的，不要在之後手動加入同一個資料夾時誤開
-  Object.assign(NP, { isOpen: true, items: null, sel: 0, cli: S.filter ?? 'claude' });
+  Object.assign(NP, { isOpen: true, items: null, sel: 0, cli: S.filter ?? 'claude', pick: null });
   render();
   $('#newpanel').focus({ preventScroll: true });
   chrome.webview.postMessage({ type: 'getCandidates' });
@@ -351,18 +370,45 @@ function closeNew(refocus) {
   render();
   if (refocus) $('#q').focus({ preventScroll: true });
 }
-// 已在清單就直接開那個專案；不在的先走加入資料夾的流程，等外殼回覆 folderAdded 再開
+// 已在清單就進第二步選接續或開新對話（預設接續，不能接續時預設開新）；
+// 不在的先走加入資料夾的流程，等外殼回覆 folderAdded 再開新對話
 let pendingOpen = null;
 function openCandidate() {
   const c = NP.items?.[NP.sel];
   if (!c) return;
   const cli = NP.cli, p = listed(c.path);
+  if (p) {
+    NP.pick = { p, sel: canResume({ ...p, cli }) ? 0 : 1 };
+    return render();
+  }
   closeNew(true);
-  if (p) return launch(p, 'new', cli);
   pendingOpen = { path: c.path, cli };
   chrome.webview.postMessage({ type: 'addPath', path: c.path });
 }
+function runPick() {
+  const p = pickProject(), isResume = NP.pick.sel === 0;
+  if (isResume && !canResume(p)) return;
+  closeNew(true);
+  launch(p, isResume ? 'resume' : 'new');
+}
+function pickKey(e) {
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    if (canResume(pickProject())) NP.pick.sel = e.key === 'ArrowDown' ? 1 : 0;      // 不能接續時停在開新對話
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    if (!e.repeat) runPick();
+    return;
+  } else if (e.key === 'Escape') {
+    NP.pick = null;      // 回到候選清單，原本選的路徑與 CLI 都還在
+  } else {
+    if (e.key === 'Tab') e.preventDefault();
+    return;
+  }
+  e.preventDefault();
+  render();
+}
 function newPanelKey(e) {
+  if (NP.pick) return pickKey(e);
   const n = NP.items?.length ?? 0, ks = Object.keys(CLI);
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     if (n) NP.sel = Math.max(0, Math.min(n - 1, NP.sel + (e.key === 'ArrowDown' ? 1 : -1)));
@@ -493,7 +539,7 @@ const actions = {
   },
   'toast-close': closeToast,
   newSession: () => NP.isOpen ? closeNew(true) : openNew(),
-  npOpen: openCandidate,
+  npOpen: () => NP.pick ? runPick() : openCandidate(),
 };
 
 function setQuery(v) {
@@ -558,6 +604,11 @@ document.addEventListener('click', e => {
   }
   // 開新 session 的面板：點裡面的列就選它，點面板外面就關掉
   if (NP.isOpen) {
+    const pk = e.target.closest('[data-pick]');      // 第二步的選項點一下就執行；不能接續的那個不理會
+    if (pk) {
+      if (pk.getAttribute('aria-disabled') !== 'true') { NP.pick.sel = +pk.dataset.pick; return runPick(); }
+      return $('#newpanel').focus({ preventScroll: true });
+    }
     const np = e.target.closest('[data-np]');
     if (np) { NP.sel = +np.dataset.np; render(); return $('#newpanel').focus({ preventScroll: true }); }
     if (e.target.closest('#newpanel') && !e.target.closest('[data-act]')) return $('#newpanel').focus({ preventScroll: true });

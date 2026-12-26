@@ -31,6 +31,7 @@ namespace AgentDesk
         private const string DevVersion = "0.0.0-dev";     // 與 AgentDesk.csproj 的 Version 相同
         private const double DefaultExpandedHeight = 680;
         private const double MinExpandedHeight = 420;       // 比這個矮就回到精簡畫面
+        private static readonly TimeSpan ExplorerTimeout = TimeSpan.FromSeconds(1);     // 檔案總管沒回應時，最多讓面板等這麼久
 
         private static readonly JsonSerializerOptions _jsonOptions = new JsonSerializerOptions
         {
@@ -47,6 +48,7 @@ namespace AgentDesk
         private bool _isWebReady;
         private bool _isPickingFolder;
         private string? _hotkeyWarning;     // 網頁準備好之後才能顯示
+        private IntPtr _hotkeyExplorer;     // 按快捷鍵叫出時原本在最前面的檔案總管；收起時清掉，才不會用到很舊的
 
         private bool _isExpanded;
         private bool _isDragging;       // 使用者正在拖曳視窗或邊框
@@ -97,6 +99,7 @@ namespace AgentDesk
         {
             WindowState = WindowState.Normal;
             Hide();
+            _hotkeyExplorer = IntPtr.Zero;
             PostToWeb(new { Type = "reset" });      // 趁看不見時先縮回，叫出來才不會閃一下
         }
         #endregion
@@ -130,10 +133,17 @@ namespace AgentDesk
             if (_isPickingFolder)
                 return;     // 選資料夾的視窗還開著，主視窗不能操作
 
-            if (IsVisible && GetForegroundWindow() == new WindowInteropHelper(this).Handle)
+            IntPtr foreground = GetForegroundWindow();
+            if (IsVisible && foreground == new WindowInteropHelper(this).Handle)
+            {
                 HideToTray();
+            }
             else
+            {
+                // 叫出之後焦點就離開檔案總管了，要在這之前記下來，開新 session 的面板才知道使用者剛才在看哪個資料夾
+                _hotkeyExplorer = ExplorerWindows.IsExplorer(foreground) ? foreground : IntPtr.Zero;
                 ShowFromTray();
+            }
         }
         #endregion
 
@@ -403,8 +413,11 @@ namespace AgentDesk
         }
 
         // 剪貼簿只能在 UI 執行緒讀；檢查路徑放到背景，網路磁碟斷線時才不會卡住畫面
+        // 檔案總管優先用快捷鍵叫出前記下的視窗，沒有就用最上層的那個
         private async Task PostCandidatesAsync()
         {
+            IntPtr explorer = ExplorerWindows.IsExplorer(_hotkeyExplorer) ? _hotkeyExplorer : ExplorerWindows.FindTopmost();
+
             string? text = null;
             try
             {
@@ -418,8 +431,22 @@ namespace AgentDesk
 
             List<PathCandidate> candidates = await Task.Run(() =>
             {
+                List<PathCandidate> found = new List<PathCandidate>();
+                try
+                {
+                    string? folder = explorer == IntPtr.Zero ? null : PathCandidates.FromExplorer(ExplorerWindows.GetActiveTab(explorer, ExplorerTimeout), Directory.Exists);
+                    if (folder != null)
+                        found.Add(new PathCandidate(EmPathSource.Explorer, folder));
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Error("讀取檔案總管的資料夾失敗", ex);      // 當作沒有，只列剪貼簿
+                }
+
                 string? clipboard = PathCandidates.ToFolder(text, Directory.Exists, File.Exists);
-                return PathCandidates.Distinct(clipboard == null ? Array.Empty<PathCandidate>() : new[] { new PathCandidate(EmPathSource.Clipboard, clipboard) });
+                if (clipboard != null)
+                    found.Add(new PathCandidate(EmPathSource.Clipboard, clipboard));
+                return PathCandidates.Distinct(found);
             });
             PostToWeb(new { Type = "candidates", Candidates = candidates });
         }
