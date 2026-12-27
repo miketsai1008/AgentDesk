@@ -239,6 +239,7 @@ const roll=t=>({dy:S(t*1.1)*(3+storm*4)-storm*6,deg:S(t*.8)*(.6+storm*2.2)});
 const onShip=(x,y,t,back)=>{const{dy,deg}=roll(t),r=deg*Math.PI/180*(back?-1:1),X=x-450,Y=y-470-(back?dy:0);return[450+X*C(r)-Y*S(r),470+X*S(r)+Y*C(r)+(back?0:dy)]};
 const CLOUDS=[[150,62,1],[430,40,.85],[735,66,1.1]];
 const sky=t=>`<g opacity="${f(storm)}">`+Array.from({length:16},(_,i)=>{const v=(t*.9+i*.37)%1,x=60+i*52-v*40,y=90+v*400;return Ln(`M${f(x)} ${f(y)}l-6 26`,'#7fa3b5',3)}).join('')+CLOUDS.map(([x,y,k],i)=>G(x+S(t*.5+i)*10,y,0,P('M-70 30A27 27 0 0 1 -72 -22A34 34 0 0 1 -24 -42A40 40 0 0 1 44 -34A30 30 0 0 1 78 -16A24 24 0 0 1 72 30Z','#74848e')+P('M-70 30A27 27 0 0 1 -95 0Q-60 16 -30 6Q0 20 34 6Q64 16 95 2A24 24 0 0 1 72 30Z','#5b6a74'),k)).join('')+'</g>';
+const STILL=.6;      // 不動的畫面固定用這個時間點
 function scene(id,t,mode){
  const o=[],waits=A.filter(a=>a.s==='wait'),dones=A.filter(a=>a.s==='done'),done=Math.max(...A.map(party)),tiny=mode==='tiny',boat=roll(t);
  if(storm>.01&&!tiny)o.push(sky(t));
@@ -248,11 +249,11 @@ function scene(id,t,mode){
  o.push('<g transform="translate(0 -50)">'+P('M166 236H300V372H166Z','#93bfd0')+P('M166 236H196V372H166Z','#76a4b7')+Ln('M196 270H300M196 304H300M196 338H300','#80aec0',3)+P('M144 240L178 188H290L322 240Z','#d9775c')+P('M144 240L178 188H200L174 240Z','#b95c45')+P('M246 262H284V300H246Z','#ffe6a3')+Ln('M246 262H284V300H246ZM265 262V300M246 281H284','#fbf8f0',4)+'</g>');
  if(!tiny)o.push(G(222,D+2,0,CAPS[cur.cap].f(t,capW),CAPS[cur.cap].k));
  const deck=A.map((a,i)=>[a,i]).filter(([a])=>a.d>.02).sort((p,q)=>q[0].x-p[0].x);
- deck.forEach(([a,i])=>{const u=1-a.d,hop=a.q.wait*Math.max(0,S(t*7+i))*6;
-  o.push(`<g opacity="${f((1-u)*10)/10}">`+G(a.x,D+2-hop+u*46+sitOf(a)*LOW[a.k]*AS,0,body[a.k]({...a.q,busy:0},t+i*.7,CLI[a.cli]),AS)+'</g>')});
+ deck.forEach(([a,i])=>{const u=1-a.d,hop=tiny?0:a.q.wait*Math.max(0,S(t*7+i))*6;
+  o.push(`<g opacity="${f((1-u)*10)/10}">`+G(a.x,D+2-hop+u*46+sitOf(a)*LOW[a.k]*AS,0,body[a.k]({...a.q,busy:0},(tiny?STILL:t)+i*.7,CLI[a.cli]),AS)+'</g>')});
  if(!tiny)A.forEach(a=>o.push(doveOf(a,t)));
  o.push(P('M112 280L140 316H770Q822 306 858 250L872 256Q856 430 772 544H202Q130 470 112 280Z','#a8683a')+P('M118 316Q122 360 134 400H840Q850 350 857 300Q820 322 770 328H142Z','#bb7a47')+P('M142 432Q150 484 176 516H796Q816 480 832 432Z','#935930')+P('M108 276L140 310H770Q820 300 856 244L876 254Q836 324 772 330H132Z','#7c4826'));
- A.forEach((a,i)=>{const[x,y]=WIN(i);o.push(G(x+WIN_X(),y,0,'<g transform="translate(0 -422)">'+porthole(a,i,id,t,mode)+'</g>',.84))});
+ A.forEach((a,i)=>{const[x,y]=WIN(i);o.push(G(x+WIN_X(),y,0,'<g transform="translate(0 -422)">'+porthole(a,i,id,tiny?STILL:t,mode)+'</g>',.84))});
  o.push('</g>',wave(526,'#3f8398',0,4));
  if(!tiny){deck.forEach(([a])=>{if(a.slot<0)return;const y=Math.max(24,D-14-AS*(TOP[a.k]+a.q.wait*({fox:46,lion:52,sheep:44,tur:52}[a.k]??26)+a.q.done*({fox:22,ele:6,lion:0,sheep:18,tur:16,panda:30,monkey:34,pen:34,owl:28}[a.k]??0)-sitOf(a)*LOW[a.k]));const[bx,by]=onShip(a.x,y,t);o.push(bubble(f(bx),Math.max(24,by),a.s,a.m))});
   const more=waits.concat(dones).filter(a=>a.slot<0).length;if(more)o.push(`<rect x="770" y="34" width="118" height="48" rx="9" fill="${DK}"/><text x="829" y="69" text-anchor="middle" font-size="31" fill="#fff">還有 ${more}</text>`)}
@@ -373,7 +374,7 @@ chrome.webview.addEventListener('message', e => { onMessage[e.data.type](e.data)
 /* ---------- 滑鼠 ---------- */
 // i 是第幾隻動物（-1 表示沒點到），isCaptain 是點到船長
 function hit(e) {
-  const r = svg.getBoundingClientRect(), [x, y] = onShip((e.clientX - r.left) / r.width * 900, (e.clientY - r.top) / r.height * 570, CALM ? .6 : NOW, true);
+  const r = svg.getBoundingClientRect(), [x, y] = onShip((e.clientX - r.left) / r.width * 900, (e.clientY - r.top) / r.height * 570, CALM ? STILL : NOW, true);
   if (y < D + 8) {
     if (x > 140 && x < 290 && y > 130) return { isCaptain: true, i: -1 };
     const slot = SLOT.findIndex(v => Math.abs(v - x) < 66);
@@ -436,10 +437,11 @@ const isStormy = () => A.some(a => a.s === 'wait' && !a.isGuess && a.m >= STORM_
 function nextDelay() {
   if (CALM) return 1000;
   const isMoving = a => NOW - a.at < 6 || NOW - (a.bye ?? -9) < 2;
-  return storm > .01 || view !== 'tiny' && A.some(isMoving) ? 100 : 200;
+  const isActive = storm > .01 || A.some(isMoving);
+  return view === 'tiny' ? isActive ? 200 : 1000 : isActive ? 100 : 200;
 }
 
-let last = 0, timer = 0;
+let last = 0, timer = 0, drawn = '';
 // 定時重畫；收到訊息或滑鼠移到別隻時也直接呼叫，才不會慢半拍
 function tick() {
   clearTimeout(timer);
@@ -453,8 +455,12 @@ function tick() {
   }
   storm += ((isStormy() ? 1 : 0) - storm) * (CALM ? 1 : step * .2);
   capW += ((A.some(a => a.s === 'wait') ? 1 : 0) - capW) * step;
-  svg.setAttribute('viewBox', view === 'tiny' ? '0 -100 900 670' : '0 0 900 570');
-  svg.innerHTML = scene('m', CALM ? .6 : NOW, view) + (view === 'tiny' ? badges() : toast.until > NOW ? toastSvg() : '');
+  const isStill = CALM || view === 'tiny' && storm <= .01;      // 縮小時沒有風浪就不動
+  const html = scene('m', isStill ? STILL : NOW, view) + (view === 'tiny' ? badges() : toast.until > NOW ? toastSvg() : '');
+  if (html !== drawn) {       // 沒變就不重畫，縮小時幾乎不耗電
+    svg.setAttribute('viewBox', view === 'tiny' ? '0 -100 900 670' : '0 0 900 570');
+    svg.innerHTML = drawn = html;
+  }
   timer = setTimeout(tick, nextDelay());
 }
 
