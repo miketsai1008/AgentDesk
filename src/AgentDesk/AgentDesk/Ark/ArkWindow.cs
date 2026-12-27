@@ -25,11 +25,15 @@ namespace AgentDesk.Ark
     {
         #region Define Field
         private const string WebHost = "agentdesk.example";
+        private const int RandomCaptain = -1;                   // 與 ark.js 相同
         private const double TinyWidth = 150;
         private const double HeightRatio = 570 / 900d;          // 與 ark.js 的畫布比例相同
         private const double TinyHeightRatio = 670 / 900d;      // 縮小時上面多一塊放數字
         private static readonly (string Name, double Width)[] Sizes = { ("小", 360), ("中", ArkSettings.DefaultWidth), ("大", 580) };
         private static readonly TimeSpan RecheckDelay = TimeSpan.FromSeconds(2);
+
+        // 選「隨機」時的船長，由 ark.js 除以船長數取餘數。static 才能在方舟隱藏再出現時維持同一位，下次啟動才換
+        private static int _randomPick = Random.Shared.Next();
 
         private readonly ArkSettings _settings;
         private readonly CoreWebView2Environment _environment;
@@ -207,6 +211,15 @@ namespace AgentDesk.Ark
                 () => ChangeSettings(() => _settings.IsTiny = !_settings.IsTiny)));
 
             MenuItem captains = new MenuItem { Header = "換船長" };
+            captains.Items.Add(CreateItem("隨機（每次啟動換一位）", _captain == RandomCaptain, () =>
+            {
+                // 選了就馬上換成另一位，才看得出有作用
+                int shown = _captain == RandomCaptain ? _randomPick % _captains.Length : _captain;
+                _randomPick = (shown + Random.Shared.Next(1, _captains.Length)) % _captains.Length;
+                _captain = RandomCaptain;
+                PostToWeb(new { type = "captain", index = _captain, pick = _randomPick });
+            }));
+            captains.Items.Add(new Separator());
             for (int i = 0; i < _captains.Length; i++)
             {
                 int index = i;
@@ -274,7 +287,7 @@ namespace AgentDesk.Ark
                 core.SetVirtualHostNameToFolderMapping(
                     WebHost, Path.Combine(AppContext.BaseDirectory, "Web"), CoreWebView2HostResourceAccessKind.Deny);
                 core.WebMessageReceived += Web_WebMessageReceived;
-                core.Navigate($"https://{WebHost}/ark.html");
+                core.Navigate($"https://{WebHost}/ark.html?pick={_randomPick}");
             }
             catch (Exception ex)
             {

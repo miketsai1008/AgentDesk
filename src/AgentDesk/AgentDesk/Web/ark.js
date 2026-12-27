@@ -316,14 +316,25 @@ let view = 'mini', viewAt = 0, toast = { text: '', until: 0 }, sessions = [];
 
 const KINDS = ['gir', 'ele', 'fox', 'panda', 'lion', 'sheep', 'rabbit', 'tur', 'pen', 'zebra', 'owl', 'monkey', 'hippo', 'croc', 'cow', 'pig'];
 const CLI_INDEX = { claude: 0, codex: 1, antigravity: 2 };
+const HOUR = 36e5, KEEP = 14 * 24 * HOUR;
 // 專案第一次出現時分一種還沒用過的動物，之後固定；用完了就挑目前不在船上的
+// 太久沒上船的專案把動物讓出來；at 是最後在船上的時間，每次更新都會叫用，所以滿一小時才寫一次
 function kindOf(path) {
-  const kinds = load('ark.kinds') ?? {}, key = path.toLowerCase();
-  if (kinds[key]) return kinds[key];
-  const used = new Set(Object.values(kinds)), aboard = new Set(A.map(a => a.k));
-  kinds[key] = KINDS.find(k => !used.has(k)) ?? KINDS.find(k => !aboard.has(k)) ?? KINDS[Object.keys(kinds).length % KINDS.length];
-  save('ark.kinds', kinds);
-  return kinds[key];
+  const kinds = load('ark.animals') ?? {}, key = path.toLowerCase(), now = Date.now();
+  if (now - kinds[key]?.at < HOUR) return kinds[key].kind;
+  for (const k in kinds) if (k !== key && now - kinds[k].at > KEEP) delete kinds[k];
+  kinds[key] = { kind: kinds[key]?.kind ?? pickKind(key, Object.values(kinds).map(x => x.kind)), at: now };
+  save('ark.animals', kinds);
+  return kinds[key].kind;
+}
+
+// 從路徑算出的位置開始找，不然專案不多時永遠只看得到前面幾種
+function pickKind(key, taken) {
+  let h = 2166136261;
+  for (const c of key) h = Math.imul(h ^ c.codePointAt(0), 16777619);
+  const from = ((h ^ h >>> 15) >>> 0) % KINDS.length, order = [...KINDS.slice(from), ...KINDS.slice(0, from)];
+  const used = new Set(taken), aboard = new Set(A.map(a => a.k));
+  return order.find(k => !used.has(k)) ?? order.find(k => !aboard.has(k)) ?? order[0];
 }
 
 // waiting：CLI 明確說在等你（選擇題、權限、計畫確認），回覆之前旗子不收
@@ -343,9 +354,10 @@ function update() {
   const old = new Map(A.map(a => [a.id, a]));
   A = sessions.slice(0, KINDS.length).map(s => {
     let a = old.get(s.id);
+    const kind = kindOf(s.path);
     const state = stateOf(s, a), minutes = Math.max(0, Math.floor((Date.now() - s.since) / 6e4));
     if (!a) {
-      a = { id: s.id, k: kindOf(s.path), cli: CLI_INDEX[s.cli], s: state, m: minutes, slot: -1, x: 0, at: NOW - 9, d: 0, q: {} };
+      a = { id: s.id, k: kind, cli: CLI_INDEX[s.cli], s: state, m: minutes, slot: -1, x: 0, at: NOW - 9, d: 0, q: {} };
       for (const k in ST) a.q[k] = k === state ? 1 : 0;
     }
     a.proj = esc(cut(s.name, 16));
@@ -359,10 +371,13 @@ function update() {
   if (HOV.i >= A.length) HOV = { id: '', i: -1 };
 }
 
+// index 是 -1 時為隨機，由主程式給的 pick 決定是哪一位
+const setCaptain = (index, pick) => { cur.cap = index === -1 ? pick % CAPS.length : index; };
+
 const onMessage = {
   sessions: m => { sessions = m.sessions; update(); },
   view: m => { if (view !== m.view) viewAt = performance.now(); view = m.view; },
-  captain: m => { cur.cap = m.index; save('ark.captain', m.index); },
+  captain: m => { setCaptain(m.index, m.pick); save('ark.captain', m.index); },
   focused: m => {
     const a = A.find(x => x.id === m.id);
     if (m.error) toast = { text: m.error, until: NOW + 5 };
@@ -464,7 +479,8 @@ function tick() {
   timer = setTimeout(tick, nextDelay());
 }
 
-cur.cap = CAPS[load('ark.captain')] ? load('ark.captain') : 8;
+const savedCaptain = load('ark.captain'), captain = savedCaptain === -1 || CAPS[savedCaptain] ? savedCaptain : 8;
+setCaptain(captain, +new URLSearchParams(location.search).get('pick'));
 setInterval(update, 20e3);      // 「等你 12 分」要跟著時間走
 tick();
-post({ type: 'ready', captains: CAPS.map(c => c.n), captain: cur.cap });
+post({ type: 'ready', captains: CAPS.map(c => c.n), captain });
