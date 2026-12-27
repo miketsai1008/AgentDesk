@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Media;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -53,6 +54,8 @@ namespace AgentDesk
         private ArkWindow? _ark;
         private readonly ArkVisibility _arkVisibility;
         private readonly DispatcherTimer _arkTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };      // 方舟顯示期間，看 session 是不是都結束了
+        private readonly SoundPlayer _notifySound = new SoundPlayer(Application.GetResourceStream(new Uri("notify.wav", UriKind.Relative)).Stream);
+        private IReadOnlyList<RunningSession> _lastSessions = Array.Empty<RunningSession>();     // 上一次的結果，用來看誰剛停下來
         private ScanResult? _scanResult;
         private HashSet<string> _missingPaths = new HashSet<string>();      // 手動加入、但資料夾已經不在的
         private bool _isScanning;
@@ -82,10 +85,13 @@ namespace AgentDesk
             UpdateTopmost();
             _arkVisibility = new ArkVisibility(_settings.Ark.AutoShow);
             _arkTimer.Tick += (_, _) => UpdateArk();
-            _monitor.Changed += _ => Dispatcher.BeginInvoke(() =>
+            _monitor.Changed += sessions => Dispatcher.BeginInvoke(() =>
             {
                 PostRunning();
                 UpdateArk();
+                if (_ark != null && _settings.NotifySound && SessionMonitor.HasJustStopped(_lastSessions, sessions))
+                    PlayNotifySound();
+                _lastSessions = sessions;
             });
         }
         #endregion
@@ -147,9 +153,10 @@ namespace AgentDesk
 
             if (_arkVisibility.IsShown && _ark == null)
             {
-                _ark = new ArkWindow(_settings.Ark, _environment, _monitor, FindTitle, SwitchToAsync);
+                _ark = new ArkWindow(_settings.Ark, _environment, _monitor, FindTitle, SwitchToAsync) { IsMuted = IsMuted };
                 _ark.SettingsChanged += SaveSettings;
                 _ark.HideRequested += ToggleArk;
+                _ark.MuteRequested += ToggleMute;
                 _ark.Closed += Ark_Closed;
                 _ark.Show();
                 _arkTimer.Start();
@@ -173,6 +180,38 @@ namespace AgentDesk
                 _monitor.Start();
             else
                 _monitor.Stop();
+        }
+        #endregion
+
+        #region Member Function : Sound
+        public bool IsMuted => !_settings.NotifySound;
+
+        /// <summary>從系統匣或方舟的選單切換，和設定裡的勾選是同一個。</summary>
+        public void ToggleMute() => SetNotifySound(IsMuted);
+
+        private void SetNotifySound(bool isOn)
+        {
+            _settings.NotifySound = isOn;
+            if (isOn)
+                PlayNotifySound();      // 讓使用者聽一下是什麼聲音
+            else
+                _notifySound.Stop();    // 正在響的也停掉
+            if (_ark != null)
+                _ark.IsMuted = IsMuted;
+            SaveSettings();
+            PostSettings();
+        }
+
+        private void PlayNotifySound()
+        {
+            try
+            {
+                _notifySound.Play();
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("播放音效失敗", ex);
+            }
         }
         #endregion
 
@@ -377,7 +416,7 @@ namespace AgentDesk
 
         private void PostSettings()
         {
-            PostToWeb(new { Type = "settings", _settings.MinimizeAfterLaunch, _settings.OpenInNewWindow, _settings.AlwaysOnTop, _settings.Hotkey, _settings.Theme, AutoShowArk = _settings.Ark.AutoShow, IsArkShown });
+            PostToWeb(new { Type = "settings", _settings.MinimizeAfterLaunch, _settings.OpenInNewWindow, _settings.AlwaysOnTop, _settings.Hotkey, _settings.Theme, _settings.NotifySound, AutoShowArk = _settings.Ark.AutoShow, IsArkShown });
         }
 
         private async Task ScanAsync()
@@ -839,6 +878,10 @@ namespace AgentDesk
                         _settings.Ark.AutoShow = _arkVisibility.IsAutoShow = doc.RootElement.GetProperty("value").GetBoolean();
                         UpdateArk();
                         SaveSettings();
+                        break;
+
+                    case "notifySound":
+                        SetNotifySound(doc.RootElement.GetProperty("value").GetBoolean());
                         break;
 
                     case "toggleArk":

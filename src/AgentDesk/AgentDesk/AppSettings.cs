@@ -60,6 +60,9 @@ namespace AgentDesk
         /// <summary>叫出視窗的快捷鍵；null 表示使用者選擇不用。</summary>
         public HotkeySetting? Hotkey { get; set; } = new HotkeySetting(1, 0xC0, "Alt+`");
 
+        /// <summary>session 停下來（做完，或等使用者回覆）時播放音效；方舟隱藏時不播。</summary>
+        public bool NotifySound { get; set; } = true;
+
         public ArkSettings Ark { get; set; } = new ArkSettings();
 
         private static string FilePath => Path.Combine(AppLog.AppDataDir, "settings.json");

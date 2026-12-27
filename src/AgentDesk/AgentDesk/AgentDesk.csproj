@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <Resource Include="AgentDesk.ico" />
+    <Resource Include="notify.wav" />
     <Content Include="Web\**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

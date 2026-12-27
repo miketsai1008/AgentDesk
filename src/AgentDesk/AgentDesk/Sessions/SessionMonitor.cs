@@ -170,6 +170,18 @@ namespace AgentDesk.Sessions
         }
         #endregion
 
+        #region Member Function : Compare
+        /// <summary>
+        /// 有沒有 session 剛停下來：做完，或等使用者回覆。剛開的不算，它本來就停著；
+        /// 狀態不明的也不算（Codex 停止寫記錄可能只是在想）。
+        /// </summary>
+        public static bool HasJustStopped(IReadOnlyList<RunningSession> before, IReadOnlyList<RunningSession> after)
+        {
+            return after.Any(s => s.Status == EmRunStatus.Idle
+                && before.Any(b => b.Pid == s.Pid && (b.Status == EmRunStatus.Busy || (s.NeedsReply && !b.NeedsReply))));
+        }
+        #endregion
+
         #region Member Function : Sort
         /// <summary>等你回覆的排最前面，再來是運作中、狀態不明；同一組裡等最久（或跑最久）的在前。</summary>
         public static List<RunningSession> Sort(IEnumerable<RunningSession> sessions)

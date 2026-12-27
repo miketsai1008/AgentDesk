@@ -39,5 +39,45 @@ namespace AgentDesk.Tests
             Assert.Equal(new[] { 7, 9 }, SessionMonitor.Sort(sessions).Select(s => s.Pid));
         }
         #endregion
+
+        #region HasJustStopped
+        // 音效是用來叫人回來看的：正在忙的停下來（做完或等回覆）就要響
+        [Fact]
+        public void BusyToIdle_Sounds()
+        {
+            Assert.True(SessionMonitor.HasJustStopped(
+                new[] { Session(1, EmRunStatus.Busy, 0), Session(2, EmRunStatus.Busy, 0) },
+                new[] { Session(1, EmRunStatus.Busy, 0), Session(2, EmRunStatus.Idle, 5) }));
+        }
+
+        // 停著的 session 又跳出權限或選擇題，不回覆就會卡住，也要響
+        [Fact]
+        public void IdleToNeedsReply_Sounds()
+        {
+            RunningSession idle = Session(1, EmRunStatus.Idle, 0);
+
+            Assert.True(SessionMonitor.HasJustStopped(new[] { idle }, new[] { idle with { NeedsReply = true } }));
+        }
+
+        // 亂響會讓人想關掉：啟動時就停著的、剛開的、開始忙的、一直在等的、已經結束的都不響
+        [Fact]
+        public void NothingNewToLookAt_IsSilent()
+        {
+            RunningSession idle = Session(1, EmRunStatus.Idle, 0), busy = Session(1, EmRunStatus.Busy, 0), waiting = idle with { NeedsReply = true };
+
+            Assert.False(SessionMonitor.HasJustStopped(Array.Empty<RunningSession>(), new[] { idle, Session(2, EmRunStatus.Idle, 0) }));
+            Assert.False(SessionMonitor.HasJustStopped(new[] { idle }, new[] { busy }));
+            Assert.False(SessionMonitor.HasJustStopped(new[] { waiting }, new[] { waiting with { Name = "改名" } }));
+            Assert.False(SessionMonitor.HasJustStopped(new[] { waiting }, new[] { idle }));
+            Assert.False(SessionMonitor.HasJustStopped(new[] { busy }, Array.Empty<RunningSession>()));
+        }
+
+        // Codex 一陣子沒寫記錄就變成狀態不明，不代表做完；思考時一直響會很煩
+        [Fact]
+        public void BusyToUnknown_IsSilent()
+        {
+            Assert.False(SessionMonitor.HasJustStopped(new[] { Session(1, EmRunStatus.Busy, 0) }, new[] { Session(1, EmRunStatus.Unknown, 0) }));
+        }
+        #endregion
     }
 }

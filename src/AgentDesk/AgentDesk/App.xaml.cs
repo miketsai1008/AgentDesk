@@ -46,7 +46,13 @@ namespace AgentDesk
             Forms.ContextMenuStrip menu = new Forms.ContextMenuStrip();
             menu.Items.Add("開啟", null, (_, _) => window.ShowFromTray());
             Forms.ToolStripItem ark = menu.Items.Add(string.Empty, null, (_, _) => window.ToggleArk());
-            menu.Opening += (_, _) => ark.Text = window.IsArkShown ? "隱藏方舟" : "顯示方舟";
+            Forms.ToolStripMenuItem mute = new Forms.ToolStripMenuItem("靜音", null, (_, _) => window.ToggleMute());
+            menu.Items.Add(mute);
+            menu.Opening += (_, _) =>
+            {
+                ark.Text = window.IsArkShown ? "隱藏方舟" : "顯示方舟";
+                mute.Checked = window.IsMuted;
+            };
             menu.Items.Add("結束", null, (_, _) => window.Close());
 
             using Stream stream = GetResourceStream(new Uri("pack://application:,,,/AgentDesk.ico")).Stream;

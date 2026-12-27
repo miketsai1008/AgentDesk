@@ -52,6 +52,14 @@ namespace AgentDesk.Ark
 
         /// <summary>使用者選了「隱藏方舟」，或畫面無法啟動。</summary>
         public event Action? HideRequested;
+
+        /// <summary>使用者選了「靜音」。</summary>
+        public event Action? MuteRequested;
+        #endregion
+
+        #region Define Property
+        /// <summary>選單上的「靜音」有沒有打勾；音效由主視窗播放。</summary>
+        public bool IsMuted { get; set; }
         #endregion
 
         #region Constructor / Destructor
@@ -220,6 +228,7 @@ namespace AgentDesk.Ark
                 ChangeSettings(() => _settings.IsTopmost = !_settings.IsTopmost);
                 ApplyLayer();
             }));
+            menu.Items.Add(CreateItem("靜音", IsMuted, () => MuteRequested?.Invoke()));
             menu.Items.Add(new Separator());
             menu.Items.Add(CreateItem("隱藏方舟", false, () => HideRequested?.Invoke()));
             menu.IsOpen = true;
